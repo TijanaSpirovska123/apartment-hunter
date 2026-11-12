@@ -1,0 +1,229 @@
+# Apartment Hunter — Build Plan & Agent Feature List
+
+_As of 2026-11-12_
+
+## Summary
+
+The app watches the German rental portals, matches new listings against your filters and free-text description, notifies you within minutes, and applies with a generated message and your PDF documents.
+
+- **Watch** ImmoScout24, Immowelt, Immonet, Kleinanzeigen and WG-Gesucht for new listings every few minutes, and store every listing once in Postgres.
+- **Match** each new listing against your structured filters plus the free-text description on your account, using an LLM for the free-text part.
+- **Notify** you within minutes (Telegram first, then web push and email).
+- **Apply** with a generated, personalised German message and your PDF documents: one-tap "Apply" from the notification by default, fully automatic per portal only where it works and you turn it on.
+- **Accounts** on each portal are created by you once, by hand. The app stores your login for that portal and reuses it.
+
+**Scope for version 1:** one user (you). Everything is built and tested on your own computer first, and deployed to the VPS only at the end (Phase 5). Every table still keeps `user_id`, so more users can be added later without a rewrite.
+
+There is no official API from any of these portals for tenants. ImmoScout24's official API serves agents' own listings, not search results. So every connector is unofficial and can break when a portal changes its site; treat that as normal maintenance, not an edge case.
+
+## Can the app connect to the sites?
+
+Reading listings works on all five portals; logging in with an account you made works; automatic applying is realistic on WG-Gesucht, possible but fragile on ImmoScout24, and not recommended on the rest.
+
+| Portal | Read new listings | How | Log in with your account | Auto-apply | Notes |
+| --- | --- | --- | --- | --- | --- |
+| ImmoScout24 | Yes | The app's mobile JSON API, as Fredy does; the website itself blocks scrapers hard | Yes (browser session) | Possible, fragile | Biggest portal. Its own search alerts and app push are already instant — the bar to beat. |
+| Immowelt / Immonet | Yes | Headless browser on the search page sorted by newest | Yes | Not recommended | Same company; often contact form only. |
+| Kleinanzeigen | Yes | Headless browser; bot detection present | Yes | Not recommended | Private landlords; messages go through their chat. |
+| WG-Gesucht | Yes | Plain HTTP or headless browser | Yes | **Yes** | Several open-source bots already log in and message landlords here. Mostly WGs and small flats. |
+| Any portal (fallback) | Yes | Parse the portal's own alert e-mails via IMAP | Not needed | — | Most robust trigger: you create a saved search on the portal, the app reads the e-mail. |
+
+Phase 0 is a spike that proves each connector from your own computer before anything else is built.
+
+## Ground rules
+
+The app acts as you, on your own accounts, at a human pace — it does not create accounts, solve captchas or dodge blocks.
+
+- **No automatic account creation.** You register once per portal by hand; the app stores the credentials (encrypted) and reuses the login session.
+- **Captcha = stop and hand over.** If a portal shows a captcha or a block page, the connector pauses that portal, marks it "needs attention" and notifies you. Logging in again by hand with the login helper (F1.5) clears it. No captcha-solving services.
+- **Human pace.** Poll each saved search every 3–5 minutes with random jitter, one request at a time per portal, and at most a handful of applications per hour.
+- **Terms of service.** All portals restrict automated access in their terms. Personal, low-volume use is a grey zone, not a guarantee: the realistic consequence is a blocked account or IP, so accept that a connector can be switched off.
+- **Personal data.** The PDFs hold income, ID and SCHUFA data. Store them encrypted at rest, serve them only to the logged-in owner, never via public links, and add a delete-everything button. Never log document contents or portal passwords.
+- **Only apply where you'd really move.** Auto-apply sends real messages to real landlords in your name. Every automatic application is logged, and all of them can be paused with one switch.
+
+## How it works
+
+The trigger is a database constraint, not a page comparison: a listing counts as new the first time its `(portal, external_id)` is inserted, and only then does anything downstream run.
+
+```
+Rental portals ──search pages / mobile API──▶ Crawler ──▶ Ingest (upsert on unique (portal, external_id))
+      │                                          ▲                │
+      └──alert e-mails (IMAP fallback)───────────┼────────────────┘
+                                                 │                ▼
+                              Scheduler (pg-boss cron, every 4 min ± 60 s)   New rows only → match job
+                                                                  ▼
+                 Applier ◀── You decide (Apply / Skip / auto) ◀── Notifier ◀── Matcher (SQL filters + Claude score)
+```
+
+Every step is a pg-boss job in Postgres, so a crash or restart loses nothing: jobs retry, and the unique keys stop retries from notifying or applying twice. The e-mail path feeds the same ingest, so a portal can switch between crawler and alert e-mails without any other change.
+
+## Tech stack
+
+One language end to end — TypeScript — because the hard part is browser automation, and Playwright is first-class in Node.
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Frontend | Angular 19+ with Angular Material, dark theme, teal #1ca698, 16 px radius | Installable as a PWA for push notifications. |
+| API | NestJS (TypeScript) | Angular-style modules and DI; REST + auth + file upload out of the box. |
+| Workers | Node + Playwright (Chromium), separate process/container from the API | Crawlers and the applier crash or hang sometimes; they must not take the API down. |
+| Job queue / scheduler | pg-boss on Postgres | Cron, retries, rate limits and per-portal concurrency without adding Redis. |
+| Database | PostgreSQL 16 + Prisma | One DB for users, listings, matches, applications and the queue. |
+| LLM | Claude API: Haiku for matching, Sonnet for writing the German application message | Cheap per listing; good German. |
+| Notifications | Telegram bot first; Web Push (VAPID) and SMTP e-mail second | Telegram is instant, free and has inline buttons for "Apply" / "Skip". |
+| Files | Encrypted folder (or S3-compatible bucket), AES-256-GCM per file | PDFs never leave the server except into an application you approved. |
+| Deploy | Docker Compose + Caddy (automatic HTTPS) | Simple on one VPS. |
+
+## Postgres schema
+
+```sql
+-- people and their application profile
+users (id uuid pk, email citext unique, password_hash, telegram_chat_id, created_at)
+applicant_profiles (id uuid pk, user_id fk, display_name, household_size, occupation,
+  net_income_eur int, move_in_date date, pets bool, smoker bool,
+  about_text text,              -- the free text you write about yourselves
+  message_language text default 'de')
+applicant_members (id, profile_id fk, full_name, role)   -- you + partner
+documents (id uuid pk, profile_id fk, kind text,           -- schufa | income | id | self_disclosure | cv | other
+  filename, mime, size_bytes, storage_key, sha256, created_at)
+
+-- portal logins (you create the accounts by hand)
+portal_accounts (id uuid pk, user_id fk, portal text,      -- immoscout24 | immowelt | immonet | kleinanzeigen | wggesucht
+  username, password_enc bytea, session_state_enc bytea,  -- Playwright storageState, encrypted
+  status text,                                             -- ok | needs_login | blocked
+  last_ok_at, unique(user_id, portal))
+
+-- what you are looking for
+searches (id uuid pk, user_id fk, name, active bool,
+  city, radius_km, min_rooms numeric, min_m2 int, max_warm_rent_eur int,
+  description text,                                        -- free text: "balcony, quiet, near S-Bahn ..."
+  portals text[], portal_search_urls jsonb,                -- optional: paste the portal's own search URL
+  auto_apply bool default false, min_score int default 70, created_at)
+
+-- what the crawlers found
+listings (id uuid pk, portal text, external_id text, url,
+  title, address, zip, city, lat, lng, rooms numeric, m2 numeric,
+  cold_rent_eur, warm_rent_eur, deposit_eur, available_from date,
+  landlord_type text, description text, image_urls text[], raw jsonb,
+  fingerprint text,                                        -- normalised street + zip + m2 + warm rent
+  first_seen_at timestamptz default now(), last_seen_at, gone_at,
+  unique(portal, external_id))
+
+listing_matches (id, search_id fk, listing_id fk, score int, reasons jsonb,
+  decision text,                                           -- notify | skip | auto_apply
+  created_at, unique(search_id, listing_id))
+
+applications (id uuid pk, user_id fk, listing_id fk, portal_account_id fk,
+  mode text,                                               -- manual | one_tap | auto
+  status text,                                             -- draft | queued | sending | sent | failed | needs_user
+  message text, document_ids uuid[], error text, screenshot_key,
+  sent_at, created_at, unique(user_id, listing_id))
+
+notifications (id, user_id fk, match_id fk, channel text, sent_at, opened_at, action text)
+crawl_runs (id, portal, search_id, started_at, finished_at, found int, new int, status, error)
+```
+
+`unique(user_id, listing_id)` stops a retrying worker from applying twice. The same flat on two portals gets two listing rows, so skip any match whose `fingerprint` you already applied to.
+
+## Matching and notifications
+
+1. **Hard filters (SQL, no cost).** City/radius, min rooms, min m², max warm rent, available-from. A listing that fails is stored but never notified.
+2. **Description score (LLM).** Send the listing's title, facts and text plus the search `description` to Claude Haiku with fixed JSON output: `{score 0–100, must_haves_met[], deal_breakers_hit[], one_line_reason}`.
+3. **Decision.** `score < min_score` → skip. `score ≥ min_score` → notify. `score ≥ min_score` and `auto_apply` on and the portal supports it → queue an application, then notify that it was sent.
+4. **Notification.** Telegram message with photo, rent, m², rooms, the one-line reason and buttons **Apply**, **Open**, **Skip**. Target: under 5 minutes from the listing going live.
+5. **Learn.** Store every Skip/Apply; later use them as few-shot examples in the scoring prompt.
+
+## Applying with the PDFs
+
+Every application is a per-portal Playwright script that fills the portal's own contact form in the logged-in session.
+
+- **Manual** — notification only.
+- **One-tap (default)** — the app drafts the message; you tap Apply, it sends.
+- **Auto** — sends without asking when the score clears the bar. Only on portals marked `autoApplySupported` (WG-Gesucht first; ImmoScout24 only after two stable weeks in one-tap mode).
+
+The message: Claude Sonnet writes a short, polite German message from `about_text`, household, income, move-in date and the listing (asks for a viewing, mentions documents are ready). Template fallback if the LLM call fails.
+
+The documents: attach the selected PDFs where the form accepts attachments; otherwise the message says documents are ready on request. Never put public download links to documents in messages.
+
+Every send records final message, documents used, confirmation screenshot, or error + screenshot. Captcha / login wall / changed form → status `needs_user` and a notification, no blind retries.
+
+## Deployment (Phase 5, at the end)
+
+- `docker compose up -d` runs `caddy`, `web`, `api`, `worker`, `postgres`.
+- At least 2 vCPU and 4 GB RAM (headless Chromium).
+- Secrets only in `.env` on the server: DB password, `APP_ENCRYPTION_KEY` (32 bytes), Telegram bot token, Anthropic API key, VAPID keys, SMTP.
+- Domain + Caddy for HTTPS (web push needs it).
+- Nightly `pg_dump` + encrypted documents, copied off-server, 14 days.
+- Portals are stricter with VPS IPs than home connections: rerun the connector test from the VPS before enabling auto-apply.
+- `/health` page with each portal's last successful crawl; Telegram alert after 30 min of silence.
+
+## Feature list
+
+One feature per prompt, in order. A feature is done only when its acceptance checks pass.
+
+### Phase 0 — Prove the connectors (go / no-go)
+
+- [ ] **F0.1 Scaffold.** pnpm monorepo: `apps/web` (Angular), `apps/api` (NestJS), `apps/worker` (Node + Playwright + pg-boss), `libs/shared` (types). `docker-compose.dev.yml` with Postgres 16. `.gitignore` excludes `.env`, `uploads/`, `sessions/`, `*.pdf`.
+  - `pnpm dev` starts all three; `pnpm lint` and `pnpm test` pass.
+- [ ] **F0.2 Connector interface.** In `libs/shared`: `PortalConnector { portal; search(params): Promise<NormalizedListing[]>; login?(account); apply?(listing, application) }` and a `NormalizedListing` type matching the `listings` table.
+  - Unit tests cover normalising rent strings ("1.150 €"), m² and rooms ("3,5").
+- [ ] **F0.3 Read connectors.** ImmoScout24 (mobile JSON API), Immowelt, Immonet, Kleinanzeigen (Playwright), WG-Gesucht. CLI `pnpm spike <portal> <searchUrl>` prints the 20 newest listings as JSON.
+  - Each returns ≥ 1 listing for a Freiburg search with external_id, url, title, rent, m², rooms.
+  - Captcha or block page → throws `PortalBlockedError` instead of returning nothing.
+- [ ] **F0.4 Local soak test.** Run the spike on your own computer every 5 min for 24 h; write `docs/connector-report.md`: portal, success rate, blocks seen.
+  - Decision recorded: which portals go live, which use the e-mail-alert fallback.
+
+### Phase 1 — Account, profile, searches
+
+- [ ] **F1.1 Schema.** Prisma schema + migration for all tables above.
+  - `prisma migrate deploy` runs clean on an empty DB; seed creates one demo user.
+- [ ] **F1.2 Auth.** One owner account for now: e-mail + password (argon2id), sign-up closed after the first user, session in an httpOnly secure cookie, login/logout pages in Angular Material dark theme.
+  - Unauthenticated calls to any `/api` route except auth return 401.
+- [ ] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
+  - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
+- [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.
+  - Form validation; list shows each search's last crawl time and match count.
+- [ ] **F1.5 Portal accounts.** Save username/password per portal (encrypted). Helper `pnpm portal-login <portal>` opens a visible browser, you log in by hand, it saves the Playwright storageState to your account via the API.
+  - Status `ok` / `needs_login` / `blocked`; passwords never in API responses or logs.
+
+### Phase 2 — New-listing trigger
+
+- [ ] **F2.1 Scheduler.** pg-boss cron: one `crawl` job per active search × portal every 4 min ± 60 s; max 1 concurrent job per portal.
+  - Pausing a search stops its jobs within one cycle.
+- [ ] **F2.2 Ingest.** `INSERT … ON CONFLICT (portal, external_id) DO UPDATE SET last_seen_at = now() RETURNING id, (xmax = 0) AS inserted`; enqueue a `match` job per new row; write `crawl_runs`.
+  - Same crawl twice → zero new matches the second time.
+- [ ] **F2.3 Baseline.** First crawl of a new search records existing listings without notifying.
+- [ ] **F2.4 Blocks.** On `PortalBlockedError`: pause that portal 30 min, set account status, one Telegram alert (not one per job).
+- [ ] **F2.5 E-mail-alert ingest (fallback).** IMAP poller on a dedicated mailbox; per-portal parsers feed the same ingest.
+
+### Phase 3 — Matching and notifications
+
+- [ ] **F3.1 Hard filter** in SQL for each new listing against each active search.
+- [ ] **F3.2 LLM score.** Claude Haiku, JSON output; store in `listing_matches`; one retry, then fallback score 50.
+  - 10 hand-labelled listings: your 3 favourites rank in the top 4.
+- [ ] **F3.3 Telegram bot.** Link chat via one-time code; send match with photo, facts, reason, buttons Apply / Open / Skip; presses update `notifications.action`.
+  - Under 5 min from `first_seen_at` to message, measured on 20 matches.
+- [ ] **F3.4 Web push and e-mail**, channel settings, quiet hours.
+- [ ] **F3.5 Matches page.** List with score, reason, portal, status; filter by search; Apply / Skip.
+
+### Phase 4 — Applying
+
+- [ ] **F4.1 Message writer.** Claude Sonnet German message (≤ 1,200 chars); template fallback; editable before sending in one-tap mode.
+- [ ] **F4.2 Applier framework.** `apply` jobs, per-portal concurrency 1, max 10 sends/hour, global kill switch, screenshots, `needs_user` on captcha/login wall/unknown form.
+- [ ] **F4.3 WG-Gesucht applier** (first portal allowed for auto mode).
+- [ ] **F4.4 ImmoScout24 applier**, one-tap only; attachments where the form offers them.
+- [ ] **F4.5 Auto-apply policy.** Only if search `auto_apply`, portal `autoApplySupported`, score ≥ `min_score`, no prior application with the same fingerprint.
+- [ ] **F4.6 Applications page.** Message, documents, status, screenshot; retry for `failed`.
+
+### Phase 5 — Production (VPS)
+
+- [ ] **F5.1 Deploy and VPS check.** `docker-compose.prod.yml` with Caddy and the five containers, healthchecks, restart policies, `.env.example`; rerun the F0.4 connector test from the VPS for 24 h before enabling auto-apply.
+- [ ] **F5.2 Backups** (nightly `pg_dump` + documents, 14 days, off-server) and a tested restore script.
+- [ ] **F5.3 Health page** + 30-minute silence alert.
+- [ ] **F5.4 Delete my data** button.
+
+## Sources
+
+- Fredy: https://github.com/orangecoding/fredy
+- flathunter: https://github.com/flathunters/flathunter
+- pg-boss: https://github.com/timgit/pg-boss
+- ImmoScout24 consumer terms: https://www.immobilienscout24.de/agb/verbraucher-agb.html
