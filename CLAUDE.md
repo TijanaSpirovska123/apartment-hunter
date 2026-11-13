@@ -14,7 +14,8 @@ A single-user (owner only, for now) app that watches German rental portals (Immo
 ## Ground rules (must follow)
 - Never automate portal account creation. The owner creates accounts by hand; the app stores credentials/sessions encrypted.
 - Never solve or bypass captchas or bot protection. On captcha/block page throw `PortalBlockedError`, pause the portal, notify the owner.
-- Human pace: each search polled every 4 min ± 60 s, max 1 concurrent request/job per portal, max 10 applications per hour.
+- Human pace: each search polled at its `check_interval` (default 4 min ± 60 s, never more often), max 1 concurrent request/job per portal, max 10 applications per hour.
+- Never notify swap offers or short-term sublets (owner's decision, 2026-11-13).
 - Auto-apply only when the search has `auto_apply`, the portal is `autoApplySupported`, and score ≥ `min_score`. Default mode is one-tap.
 - PDFs and portal credentials: AES-256-GCM with `APP_ENCRYPTION_KEY`; never logged, never in API responses, never public links.
 - Never commit `.env`, `uploads/`, `sessions/`, PDFs or any real credentials.

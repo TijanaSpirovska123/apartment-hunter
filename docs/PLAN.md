@@ -36,7 +36,7 @@ The app acts as you, on your own accounts, at a human pace — it does not creat
 
 - **No automatic account creation.** You register once per portal by hand; the app stores the credentials (encrypted) and reuses the login session.
 - **Captcha = stop and hand over.** If a portal shows a captcha or a block page, the connector pauses that portal, marks it "needs attention" and notifies you. Logging in again by hand with the login helper (F1.5) clears it. No captcha-solving services.
-- **Human pace.** Poll each saved search every 3–5 minutes with random jitter, one request at a time per portal, and at most a handful of applications per hour.
+- **Human pace.** Poll each saved search at its chosen interval (default every 4 minutes, never more often), with random jitter, one request at a time per portal, and at most a handful of applications per hour.
 - **Terms of service.** All portals restrict automated access in their terms. Personal, low-volume use is a grey zone, not a guarantee: the realistic consequence is a blocked account or IP, so accept that a connector can be switched off.
 - **Personal data.** The PDFs hold income, ID and SCHUFA data. Store them encrypted at rest, serve them only to the logged-in owner, never via public links, and add a delete-everything button. Never log document contents or portal passwords.
 - **Only apply where you'd really move.** Auto-apply sends real messages to real landlords in your name. Every automatic application is logged, and all of them can be paused with one switch.
@@ -102,6 +102,7 @@ searches (id uuid pk, user_id fk, name, active bool,
   description text,                                        -- free text: "balcony, quiet, near S-Bahn ..."
   portals text[],
   portal_search_urls jsonb,                                -- { portal: [url, ...] }: a radius URL, or one URL per town
+  check_interval text default '4min',                      -- 4min | hourly | daily (owner picks in the UI)
   auto_apply bool default false, min_score int default 70, created_at)
 
 -- what the crawlers found
@@ -187,6 +188,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 - [ ] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
   - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
 - [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.
+  - **Check interval** per search, chosen in the UI: every ~4 min (default), hourly, or daily. A new flat is notified after the run that finds it.
   - The owner sets everything in the UI: **towns** (pick Freiburg, Denzlingen, Waldkirch, Emmendingen, …; postcodes filled in), **rent from–to**, **rooms from–to**, **m² from–to**. Each bound optional.
   - A search covers an **area**, not one city: e.g. Freiburg + Denzlingen, Waldkirch, Emmendingen. Stored as `area_places` + `area_zips`.
   - **Several search URLs per portal**: a radius ("Umkreis") URL where the portal has one (ImmoScout24, Kleinanzeigen `…r20`, Immowelt/Immonet), otherwise one URL per town (WG-Gesucht). The scheduler (F2.1) crawls each URL.
@@ -196,7 +198,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 ### Phase 2 — New-listing trigger
 
-- [ ] **F2.1 Scheduler.** pg-boss cron: one `crawl` job per active search × portal every 4 min ± 60 s; max 1 concurrent job per portal.
+- [ ] **F2.1 Scheduler.** pg-boss cron: one `crawl` job per active search × portal URL at the search's `check_interval` (4 min ± 60 s, hourly ± 5 min, daily ± 30 min); max 1 concurrent job per portal.
   - Pausing a search stops its jobs within one cycle.
 - [ ] **F2.2 Ingest.** `INSERT … ON CONFLICT (portal, external_id) DO UPDATE SET last_seen_at = now() RETURNING id, (xmax = 0) AS inserted`; enqueue a `match` job per new row; write `crawl_runs`.
   - Same crawl twice → zero new matches the second time.
@@ -208,6 +210,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 - [ ] **F3.1 Hard filter** in SQL for each new listing against each active search.
   - **Never notify swap offers** ("Tausch", "Tauschwohnung", "biete … suche …"): flagged at ingest, excluded here for every search.
+  - **Never notify short-term sublets** ("Zwischenmiete", "Untermiete", "befristet", "auf Zeit", or an end date within ~12 months): flagged at ingest, excluded the same way.
   - Area check by postcode (`zip` in `area_zips`), falling back to town name in `city`/`address` when the zip is missing. Not by distance: many listings have no coordinates.
 - [ ] **F3.2 LLM score.** Claude Haiku, JSON output; store in `listing_matches`; one retry, then fallback score 50.
   - 10 hand-labelled listings: your 3 favourites rank in the top 4.
