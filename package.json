@@ -8,13 +8,17 @@
   },
   "scripts": {
     "build:shared": "pnpm --filter @apartment-hunter/shared build",
-    "dev": "pnpm build:shared && pnpm --recursive --parallel --stream run dev",
+    "dev": "pnpm build:shared && pnpm -s db:generate && pnpm --recursive --parallel --stream run dev",
     "build": "pnpm --recursive run build",
-    "lint": "pnpm build:shared && pnpm --recursive run lint",
-    "test": "pnpm build:shared && pnpm --recursive run test",
+    "lint": "pnpm build:shared && pnpm -s db:generate && pnpm --recursive run lint",
+    "test": "pnpm build:shared && pnpm -s db:generate && pnpm --recursive run test",
     "db:up": "docker compose -f docker-compose.dev.yml up -d",
     "db:down": "docker compose -f docker-compose.dev.yml down",
     "spike": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker spike",
-    "soak": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker soak"
+    "soak": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker soak",
+    "db:generate": "pnpm --filter @apartment-hunter/db generate",
+    "db:migrate": "pnpm --filter @apartment-hunter/db migrate:deploy",
+    "db:migrate:dev": "pnpm --filter @apartment-hunter/db migrate:dev",
+    "db:seed": "pnpm --filter @apartment-hunter/db seed"
   }
 }

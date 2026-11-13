@@ -181,7 +181,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 ### Phase 1 — Account, profile, searches
 
-- [ ] **F1.1 Schema.** Prisma schema + migration for all tables above.
+- [x] **F1.1 Schema.** Prisma schema + migration for all tables above.
   - `prisma migrate deploy` runs clean on an empty DB; seed creates one demo user.
 - [ ] **F1.2 Auth.** One owner account for now: e-mail + password (argon2id), sign-up closed after the first user, session in an httpOnly secure cookie, login/logout pages in Angular Material dark theme.
   - Unauthenticated calls to any `/api` route except auth return 401.
@@ -205,6 +205,11 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 - [ ] **F2.3 Baseline.** First crawl of a new search records existing listings without notifying.
 - [ ] **F2.4 Blocks.** On `PortalBlockedError`: pause that portal 30 min, set account status, one Telegram alert (not one per job).
 - [ ] **F2.5 E-mail-alert ingest (fallback).** IMAP poller on a dedicated mailbox; per-portal parsers feed the same ingest.
+- [ ] **F2.6 Cleanup (owner's decision, 2026-11-13: keep 5 days).** Nightly pg-boss job:
+  - Delete `crawl_runs` older than 5 days.
+  - Delete listings whose `last_seen_at` is older than 5 days (gone from the portal or no longer among the newest), together with their skipped matches.
+  - Never delete a listing that is still being seen (it would come back as "new" and notify twice), was notified, or has an application.
+  - A flat that the landlord re-posts after 5 days may be notified again; that is accepted.
 
 ### Phase 3 — Matching and notifications
 

@@ -5,9 +5,11 @@ packages:
 # Packages allowed to run install scripts. Everything else is blocked.
 allowBuilds:
   '@parcel/watcher': false
+  '@prisma/engines': true
   esbuild: false
   lmdb: false
   msgpackr-extract: false
+  prisma: true
 
 minimumReleaseAgeExclude:
   - '@angular-devkit/architect@0.2202.7'

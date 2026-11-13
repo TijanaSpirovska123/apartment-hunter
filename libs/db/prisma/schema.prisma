@@ -1,0 +1,270 @@
+// F1.1 — every table from docs/PLAN.md ("Postgres schema"). Tables and columns are snake_case in
+// Postgres, camelCase in TypeScript. Text columns hold the small fixed vocabularies from the plan
+// (portal, status, decision, mode ...); the allowed values are listed next to each one.
+// After changing this file: `pnpm db:migrate:dev --name <change>` (needs `pnpm db:up`).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ── People and their application profile ─────────────────────────────────────
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  email          String   @unique @db.Citext
+  passwordHash   String   @map("password_hash")
+  telegramChatId String?  @map("telegram_chat_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  profile        ApplicantProfile?
+  portalAccounts PortalAccount[]
+  searches       Search[]
+  applications   Application[]
+  notifications  Notification[]
+
+  @@map("users")
+}
+
+model ApplicantProfile {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @unique @map("user_id") @db.Uuid
+  displayName     String?   @map("display_name")
+  householdSize   Int?      @map("household_size")
+  occupation      String?
+  netIncomeEur    Int?      @map("net_income_eur")
+  moveInDate      DateTime? @map("move_in_date") @db.Date
+  pets            Boolean   @default(false)
+  smoker          Boolean   @default(false)
+  /// The free text the owner writes about the household.
+  aboutText       String?   @map("about_text")
+  messageLanguage String    @default("de") @map("message_language")
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  members   ApplicantMember[]
+  documents Document[]
+
+  @@map("applicant_profiles")
+}
+
+model ApplicantMember {
+  id        String @id @default(uuid()) @db.Uuid
+  profileId String @map("profile_id") @db.Uuid
+  fullName  String @map("full_name")
+  role      String
+
+  profile ApplicantProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("applicant_members")
+}
+
+/// Uploaded PDFs, AES-256-GCM encrypted on disk (F1.3). `storageKey` points at the encrypted file.
+model Document {
+  id         String   @id @default(uuid()) @db.Uuid
+  profileId  String   @map("profile_id") @db.Uuid
+  /// schufa | income | id | self_disclosure | cv | other
+  kind       String
+  filename   String
+  mime       String
+  sizeBytes  Int      @map("size_bytes")
+  storageKey String   @map("storage_key")
+  sha256     String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  profile ApplicantProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("documents")
+}
+
+// ── Portal logins (accounts are created by hand) ─────────────────────────────
+
+model PortalAccount {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  /// immoscout24 | immowelt | immonet | kleinanzeigen | wggesucht
+  portal          String
+  username        String?
+  /// AES-256-GCM, never logged or returned by the API.
+  passwordEnc     Bytes?    @map("password_enc")
+  /// Playwright storageState, AES-256-GCM.
+  sessionStateEnc Bytes?    @map("session_state_enc")
+  /// ok | needs_login | blocked
+  status          String    @default("needs_login")
+  lastOkAt        DateTime? @map("last_ok_at") @db.Timestamptz
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications Application[]
+
+  @@unique([userId, portal])
+  @@map("portal_accounts")
+}
+
+// ── What the owner is looking for ────────────────────────────────────────────
+
+model Search {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  name             String
+  active           Boolean  @default(true)
+  city             String?
+  radiusKm         Int?     @map("radius_km")
+  minRooms         Decimal? @map("min_rooms") @db.Decimal(4, 1)
+  maxRooms         Decimal? @map("max_rooms") @db.Decimal(4, 1)
+  minM2            Int?     @map("min_m2")
+  maxM2            Int?     @map("max_m2")
+  /// Compared with warm rent, or cold rent when warm is unknown.
+  minRentEur       Int?     @map("min_rent_eur")
+  maxRentEur       Int?     @map("max_rent_eur")
+  /// Towns in the area: Freiburg, Denzlingen, Waldkirch, Emmendingen ...
+  areaPlaces       String[] @default([]) @map("area_places")
+  /// Their postcodes.
+  areaZips         String[] @default([]) @map("area_zips")
+  /// Free text: "balcony, quiet, near S-Bahn ..."
+  description      String?
+  portals          String[] @default([])
+  /// { portal: [url, ...] }: a radius URL, or one URL per town.
+  portalSearchUrls Json     @default("{}") @map("portal_search_urls")
+  /// 4min | hourly | daily (never more often than 4 min)
+  checkInterval    String   @default("4min") @map("check_interval")
+  autoApply        Boolean  @default(false) @map("auto_apply")
+  minScore         Int      @default(70) @map("min_score")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matches   ListingMatch[]
+  crawlRuns CrawlRun[]
+
+  @@index([userId])
+  @@map("searches")
+}
+
+// ── What the crawlers found ──────────────────────────────────────────────────
+
+/// Shared by all users. A listing is "new" only when the insert on (portal, external_id) succeeds.
+model Listing {
+  id           String    @id @default(uuid()) @db.Uuid
+  portal       String
+  externalId   String    @map("external_id")
+  url          String
+  title        String
+  address      String?
+  zip          String?
+  city         String?
+  lat          Float?
+  lng          Float?
+  rooms        Decimal?  @db.Decimal(4, 1)
+  m2           Decimal?  @db.Decimal(7, 2)
+  coldRentEur  Decimal?  @map("cold_rent_eur") @db.Decimal(10, 2)
+  warmRentEur  Decimal?  @map("warm_rent_eur") @db.Decimal(10, 2)
+  depositEur   Decimal?  @map("deposit_eur") @db.Decimal(10, 2)
+  availableFrom DateTime? @map("available_from") @db.Date
+  /// private | commercial
+  landlordType String?   @map("landlord_type")
+  description  String?
+  imageUrls    String[]  @default([]) @map("image_urls")
+  raw          Json?
+  /// Normalised street + zip + m² + warm rent: the same flat on two portals.
+  fingerprint  String?
+  firstSeenAt  DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt   DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  goneAt       DateTime? @map("gone_at") @db.Timestamptz
+
+  matches      ListingMatch[]
+  applications Application[]
+
+  @@unique([portal, externalId])
+  @@index([fingerprint])
+  @@index([zip])
+  @@map("listings")
+}
+
+model ListingMatch {
+  id        String   @id @default(uuid()) @db.Uuid
+  searchId  String   @map("search_id") @db.Uuid
+  listingId String   @map("listing_id") @db.Uuid
+  score     Int?
+  reasons   Json?
+  /// notify | skip | auto_apply
+  decision  String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  search        Search         @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  listing       Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@unique([searchId, listingId])
+  @@index([listingId])
+  @@map("listing_matches")
+}
+
+model Application {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  listingId       String    @map("listing_id") @db.Uuid
+  portalAccountId String?   @map("portal_account_id") @db.Uuid
+  /// manual | one_tap | auto
+  mode            String
+  /// draft | queued | sending | sent | failed | needs_user
+  status          String    @default("draft")
+  message         String?
+  documentIds     String[]  @default([]) @map("document_ids") @db.Uuid
+  error           String?
+  screenshotKey   String?   @map("screenshot_key")
+  sentAt          DateTime? @map("sent_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing       Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  portalAccount PortalAccount? @relation(fields: [portalAccountId], references: [id], onDelete: SetNull)
+
+  /// Stops a retrying worker from applying twice.
+  @@unique([userId, listingId])
+  @@index([listingId])
+  @@map("applications")
+}
+
+model Notification {
+  id       String    @id @default(uuid()) @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  matchId  String    @map("match_id") @db.Uuid
+  /// telegram | push | email
+  channel  String
+  sentAt   DateTime? @map("sent_at") @db.Timestamptz
+  openedAt DateTime? @map("opened_at") @db.Timestamptz
+  /// apply | open | skip
+  action   String?
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match ListingMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([matchId])
+  @@map("notifications")
+}
+
+model CrawlRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  portal     String
+  searchId   String?   @map("search_id") @db.Uuid
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+  found      Int       @default(0)
+  new        Int       @default(0)
+  /// running | ok | empty | blocked | error
+  status     String    @default("running")
+  error      String?
+
+  search Search? @relation(fields: [searchId], references: [id], onDelete: SetNull)
+
+  @@index([portal, startedAt])
+  @@index([searchId])
+  @@map("crawl_runs")
+}

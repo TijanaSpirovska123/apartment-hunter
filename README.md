@@ -11,6 +11,7 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 | `apps/api` | NestJS 12 (ESM) — http://localhost:3000/api, proxied from the web app at `/api` |
 | `apps/worker` | Node + TypeScript; Playwright and pg-boss installed, no jobs yet |
 | `libs/shared` | `@apartment-hunter/shared` — TypeScript types used by api and worker |
+| `libs/db` | `@apartment-hunter/db` — Prisma 7 schema, migrations, seed and `createPrismaClient()` for api and worker |
 
 ## Prerequisites
 
@@ -24,6 +25,8 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 pnpm install
 cp .env.example .env                 # never commit .env
 pnpm db:up                           # Postgres 16 on localhost:5432 (docker-compose.dev.yml)
+pnpm db:migrate                      # apply migrations (prisma migrate deploy)
+pnpm db:seed                         # one demo user (cannot log in)
 pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only needed from F0.3 on
 ```
 
@@ -36,6 +39,10 @@ pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only
 | `pnpm test` | Vitest in every package (Angular via `ng test`) |
 | `pnpm build` | Production build of every package |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the dev database (data stays in the `apartment-hunter-pgdata` volume) |
+| `pnpm db:migrate` | Apply pending migrations (`prisma migrate deploy`) |
+| `pnpm db:migrate:dev --name <change>` | After editing `libs/db/prisma/schema.prisma`: create and apply a new migration |
+| `pnpm db:seed` | Create the demo user (idempotent) |
+| `pnpm db:generate` | Regenerate the Prisma client (the root `dev`, `lint` and `test` do this) |
 | `pnpm spike <portal> "<searchUrl>" [--debug] [--raw]` | F0.3 connector spike: prints the 20 newest listings as JSON. `--debug` saves page HTML + screenshot to `.spike/`. Exit codes: 0 ok, 1 error, 2 blocked (captcha/block page), 3 no listings |
 | `pnpm soak [--hours 24]` | F0.4 soak test: every spike URL every 5 min ± 30 s, one portal at a time; log in `apps/worker/.spike/soak-*.jsonl`. Blocked portal → paused 60 min, dropped after 3 blocks |
 | `pnpm soak --report <file>` | Summarise a soak log as a markdown table (success rate, blocks, new listings) |
