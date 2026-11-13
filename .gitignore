@@ -27,3 +27,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Spike debug dumps (page HTML + screenshots)
+.spike/

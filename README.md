@@ -36,6 +36,11 @@ pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only
 | `pnpm test` | Vitest in every package (Angular via `ng test`) |
 | `pnpm build` | Production build of every package |
 | `pnpm db:up` / `pnpm db:down` | Start / stop the dev database (data stays in the `apartment-hunter-pgdata` volume) |
+| `pnpm spike <portal> "<searchUrl>" [--debug] [--raw]` | F0.3 connector spike: prints the 20 newest listings as JSON. `--debug` saves page HTML + screenshot to `.spike/`. Exit codes: 0 ok, 1 error, 2 blocked (captcha/block page), 3 no listings |
+
+### Spike search URLs
+
+Set up the search on the portal's website (city, price, rooms, **sorted by newest**), then paste the URL in quotes. Portals: `immoscout24` (website URL from `/Suche/...`, read through the mobile API), `immowelt`, `immonet`, `kleinanzeigen`, `wggesucht`.
 
 ## Notes
 

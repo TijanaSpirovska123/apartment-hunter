@@ -1,0 +1,288 @@
+import { PortalBlockedError } from '@apartment-hunter/shared';
+import { parseSpikeArgs } from '../spike.js';
+import { normalizeAviv } from './aviv.js';
+import {
+  assertNotBlockedStatus,
+  assertPortalUrl,
+  blockReasonForPage,
+  blockReasonForStatus,
+} from './block.js';
+import { uniqueListings, type RawCard } from './browser.js';
+import { normalizeImmoScoutItem, parseMobileResponse, toMobileSearchUrl } from './immoscout24.js';
+import { normalizeKleinanzeigen } from './kleinanzeigen.js';
+import { findEuro, findGermanDate, findM2, findRooms, findZip } from './text.js';
+import { normalizeWgGesucht } from './wggesucht.js';
+
+// Fixtures are hand-written in the shape each portal's cards are expected to have.
+// They prove the normalising logic, not that the live selectors still match: `pnpm spike` does that.
+
+const card = (patch: Partial<RawCard>): RawCard => ({
+  href: null,
+  linkTitle: null,
+  text: '',
+  img: null,
+  attrs: {},
+  fields: {},
+  lists: {},
+  ...patch,
+});
+
+describe('text helpers', () => {
+  it.each([
+    ['Kaltmiete 1.150 €', 1150],
+    ['850,- €', 850],
+    ['650 € VB', 650],
+    ['1.150,50 EUR', 1150.5],
+    ['auf Anfrage', null],
+  ])('findEuro(%s) → %s', (input, expected) => expect(findEuro(input)).toBe(expected));
+
+  it.each([
+    ['3 Zimmer · 68,5 m² · EG', 68.5],
+    ['72 m2', 72],
+    ['1.020 m²', 1020],
+    ['kein Wert', null],
+  ])('findM2(%s) → %s', (input, expected) => expect(findM2(input)).toBe(expected));
+
+  it.each([
+    ['3,5-Zimmer-Wohnung', 3.5],
+    ['68 m²  2 Zi.', 2],
+    ['3 Zimmer · 68 m²', 3],
+    ['WG-Zimmer', null],
+  ])('findRooms(%s) → %s', (input, expected) => expect(findRooms(input)).toBe(expected));
+
+  it('reads German dates and postcodes', () => {
+    expect(findGermanDate('frei ab 01.12.2026')).toBe('2026-12-01');
+    expect(findZip('79098 Freiburg (3 km)')).toBe('79098');
+  });
+});
+
+describe('block detection', () => {
+  it.each([401, 403, 429])('treats HTTP %d as blocked', (status) => {
+    expect(blockReasonForStatus(status)).toBe(`HTTP ${status}`);
+    expect(() => assertNotBlockedStatus('immowelt', status)).toThrow(PortalBlockedError);
+  });
+
+  it('lets normal statuses through', () => {
+    expect(() => assertNotBlockedStatus('immowelt', 200)).not.toThrow();
+  });
+
+  it.each([
+    [{ title: 'Captcha', text: '' }, 'captcha'],
+    [{ text: 'Bitte bestätigen Sie: Ich bin kein Roboter' }, 'robot check'],
+    [{ text: 'Zugriff verweigert' }, 'block page'],
+    [{ title: 'Just a moment...' }, 'browser challenge'],
+  ])('recognises %o', (page, reason) => expect(blockReasonForPage(page)).toBe(reason));
+
+  it('does not flag an ordinary empty result page', () => {
+    expect(blockReasonForPage({ title: 'Wohnungen Freiburg', text: 'Keine Ergebnisse gefunden' })).toBeNull();
+  });
+
+  it('repairs a URL that was wrapped over two lines when pasted', () => {
+    const pasted = 'https://www.immobilienscout24.de/Suche/radius/x?geocoordinates=47\n  .99;7.85;20.0';
+    const url = assertPortalUrl('immoscout24', pasted);
+    expect(url.searchParams.get('geocoordinates')).toBe('47.99;7.85;20.0');
+  });
+
+  it('rejects a URL from another site', () => {
+    expect(() => assertPortalUrl('wggesucht', 'https://www.kleinanzeigen.de/s-wohnung-mieten')).toThrow(
+      /must be on wg-gesucht.de/,
+    );
+    expect(assertPortalUrl('wggesucht', 'https://www.wg-gesucht.de/x.html').hostname).toBe('www.wg-gesucht.de');
+  });
+});
+
+describe('WG-Gesucht', () => {
+  it('normalises a card (layout as of 2026-11)', () => {
+    const listing = normalizeWgGesucht(
+      card({
+        href: 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau-Wiehre.12345.html',
+        linkTitle: 'Helle Wohnung mit Balkon',
+        attrs: { 'data-id': '12345' },
+        img: 'https://www.wg-gesucht.de/img/placeholder/empty_state_offer.svg',
+        fields: {
+          price: '1.150 €',
+          size: '68 m²',
+          title: 'Helle Wohnung mit Balkon',
+          details: '3-Zimmer-Wohnung Freiburg im Breisgau Wiehre Musterstraße 5',
+          availability: '01.12.2026 - 31.12.2027',
+        },
+        lists: { details: ['3-Zimmer-Wohnung', 'Freiburg im Breisgau', 'Musterstraße 5'] },
+      }),
+    );
+    expect(listing).toMatchObject({
+      portal: 'wggesucht',
+      externalId: '12345',
+      title: 'Helle Wohnung mit Balkon',
+      address: 'Musterstraße 5, Freiburg im Breisgau Wiehre',
+      city: 'Freiburg im Breisgau',
+      rooms: 3,
+      m2: 68,
+      warmRentEur: 1150,
+      availableFrom: '2026-12-01',
+      imageUrls: [],
+    });
+  });
+
+  it('skips cards without a numeric id (ads)', () => {
+    expect(normalizeWgGesucht(card({ href: 'https://x', attrs: { 'data-id': 'ad-1' } }))).toBeNull();
+  });
+});
+
+describe('Kleinanzeigen', () => {
+  it('normalises a card by content (layout as of 2026-11), falling back to data-href', () => {
+    const listing = normalizeKleinanzeigen(
+      card({
+        attrs: { 'data-adid': '3560314109', 'data-href': '/s-anzeige/appartement/3560314109-203-9357' },
+        fields: { title: 'Stilvolles möbliertes Appartement in Altbauvilla' },
+        lists: {
+          spans: ['79199 Kirchzarten', '(7 km)', 'Von Privat'],
+          paragraphs: [
+            'Objektbeschreibung Bei diesem hellen, sehr ruhig gelegenen Studio mit 2 Zi. für 900 € ...',
+            '35 m² · 1 Zi.',
+            '850 €',
+          ],
+        },
+      }),
+    );
+    expect(listing).toMatchObject({
+      portal: 'kleinanzeigen',
+      externalId: '3560314109',
+      url: 'https://www.kleinanzeigen.de/s-anzeige/appartement/3560314109-203-9357',
+      title: 'Stilvolles möbliertes Appartement in Altbauvilla',
+      zip: '79199',
+      city: 'Kirchzarten',
+      rooms: 1,
+      m2: 35,
+      coldRentEur: 850,
+      landlordType: 'private',
+    });
+    expect(listing?.description).toMatch(/^Objektbeschreibung/);
+  });
+});
+
+describe('Immowelt / Immonet', () => {
+  const avivCard = (price: string) =>
+    card({
+      href: 'https://www.immowelt.de/expose/2abc3de?bc=13',
+      linkTitle: 'Wohnung zur Miete',
+      fields: {
+        price,
+        keyfacts: '3 Zimmer · 68,5 m² · 2. Geschoss',
+        address: 'Wiehre, Freiburg im Breisgau (79102)',
+        title: 'Altbau mit Balkon',
+      },
+    });
+
+  it('normalises a card as cold rent by default', () => {
+    expect(normalizeAviv('immowelt', avivCard('1.150 €'))).toMatchObject({
+      portal: 'immowelt',
+      externalId: '2abc3de',
+      url: 'https://www.immowelt.de/expose/2abc3de',
+      title: 'Altbau mit Balkon',
+      zip: '79102',
+      rooms: 3,
+      m2: 68.5,
+      coldRentEur: 1150,
+      warmRentEur: null,
+    });
+  });
+
+  it('recognises a warm rent label', () => {
+    expect(normalizeAviv('immonet', avivCard('1.300 € Warmmiete'))).toMatchObject({
+      portal: 'immonet',
+      coldRentEur: null,
+      warmRentEur: 1300,
+    });
+  });
+});
+
+describe('ImmoScout24', () => {
+  it('translates a region search URL to the mobile API, newest first', () => {
+    const url = new URL(
+      toMobileSearchUrl(
+        'https://www.immobilienscout24.de/Suche/de/baden-wuerttemberg/freiburg-im-breisgau/wohnung-mieten?price=-1200.0&numberofrooms=2.0-&sorting=2&enteredFrom=x',
+      ),
+    );
+    expect(url.origin + url.pathname).toBe('https://api.mobile.immobilienscout24.de/search/list');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      searchType: 'region',
+      geocodes: '/de/baden-wuerttemberg/freiburg-im-breisgau',
+      realestatetype: 'apartmentrent',
+      price: '-1200.0',
+      numberofrooms: '2.0-',
+      sorting: '-firstactivation',
+      pagenumber: '1',
+    });
+  });
+
+  it('translates a radius search URL', () => {
+    const url = new URL(
+      toMobileSearchUrl(
+        'https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99;7.84;5.0',
+      ),
+    );
+    expect(url.searchParams.get('searchType')).toBe('radius');
+    expect(url.searchParams.get('geocoordinates')).toBe('47.99;7.84;5.0');
+    expect(url.searchParams.has('geocodes')).toBe(false);
+  });
+
+  it('rejects non-search pages', () => {
+    expect(() => toMobileSearchUrl('https://www.immobilienscout24.de/expose/123')).toThrow(/search page/);
+  });
+
+  it('keeps only exposé results from the mobile response', () => {
+    const listings = parseMobileResponse({
+      resultListItems: [
+        {
+          type: 'EXPOSE_RESULT',
+          item: {
+            id: '150123456',
+            title: 'Schöne 3-Zimmer-Wohnung',
+            address: { line: 'Hauptstraße 5, 79098 Freiburg im Breisgau', lat: 47.99, lon: 7.85 },
+            attributes: [{ value: '1.150 €' }, { value: '68,5 m²' }, { value: '3 Zi.' }],
+            titlePicture: { full: 'https://pictures.example/1.jpg' },
+          },
+        },
+        { type: 'ADVERTISEMENT' },
+      ],
+    });
+    expect(listings).toHaveLength(1);
+    expect(listings[0]).toMatchObject({
+      externalId: '150123456',
+      url: 'https://www.immobilienscout24.de/expose/150123456',
+      zip: '79098',
+      coldRentEur: 1150,
+      m2: 68.5,
+      rooms: 3,
+      imageUrls: ['https://pictures.example/1.jpg'],
+    });
+  });
+
+  it('reads a bare room number', () => {
+    expect(normalizeImmoScoutItem({ id: 1, attributes: [{ value: '2,5' }] })?.rooms).toBe(2.5);
+  });
+});
+
+describe('spike CLI arguments', () => {
+  it('parses portal, URL and flags', () => {
+    expect(parseSpikeArgs(['wggesucht', 'https://www.wg-gesucht.de/x.html', '--debug'])).toEqual({
+      portal: 'wggesucht',
+      searchUrl: 'https://www.wg-gesucht.de/x.html',
+      debug: true,
+      raw: false,
+    });
+  });
+
+  it('rejects an unknown portal', () => {
+    expect(() => parseSpikeArgs(['craigslist', 'https://x'])).toThrow(/Usage/);
+  });
+});
+
+describe('uniqueListings', () => {
+  it('drops nulls and repeated ids, keeping the first', () => {
+    const a = { portal: 'kleinanzeigen' as const, externalId: '1', url: 'u1', title: 'first' };
+    const b = { ...a, title: 'promoted copy' };
+    const c = { ...a, externalId: '2' };
+    expect(uniqueListings([a, null, b, c])).toEqual([a, c]);
+  });
+});

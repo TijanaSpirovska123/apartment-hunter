@@ -13,6 +13,7 @@
     "lint": "pnpm build:shared && pnpm --recursive run lint",
     "test": "pnpm build:shared && pnpm --recursive run test",
     "db:up": "docker compose -f docker-compose.dev.yml up -d",
-    "db:down": "docker compose -f docker-compose.dev.yml down"
+    "db:down": "docker compose -f docker-compose.dev.yml down",
+    "spike": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker spike"
   }
 }
