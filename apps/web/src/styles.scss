@@ -1,0 +1,51 @@
+@use '@angular/material' as mat;
+@use './theme-colors' as theme-colors;
+
+// App-wide design tokens: dark theme, teal #1ca698, 16px radius.
+:root {
+  --app-primary: #1ca698;
+  --app-radius: 16px;
+}
+
+html {
+  color-scheme: dark;
+
+  @include mat.theme((
+    color: (
+      theme-type: dark,
+      primary: theme-colors.$primary-palette,
+      tertiary: theme-colors.$tertiary-palette,
+    ),
+    typography: Roboto,
+    density: 0,
+  ));
+
+  // 16px corners on cards, menus, dialogs, sheets…
+  @include mat.theme-overrides((
+    corner-small: var(--app-radius),
+    corner-medium: var(--app-radius),
+    corner-large: var(--app-radius),
+    corner-extra-large: var(--app-radius),
+  ));
+
+  // …and on buttons (Material defaults to pill-shaped).
+  @include mat.button-overrides((
+    filled-container-shape: var(--app-radius),
+    outlined-container-shape: var(--app-radius),
+    protected-container-shape: var(--app-radius),
+    text-container-shape: var(--app-radius),
+    tonal-container-shape: var(--app-radius),
+  ));
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font: var(--mat-sys-body-medium);
+}

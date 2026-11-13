@@ -1,0 +1,18 @@
+packages:
+  - 'apps/*'
+  - 'libs/*'
+
+# Packages allowed to run install scripts. Everything else is blocked.
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: false
+  lmdb: false
+  msgpackr-extract: false
+
+minimumReleaseAgeExclude:
+  - '@angular-devkit/architect@0.2202.7'
+  - '@angular-devkit/core@22.2.7'
+  - '@angular-devkit/schematics@22.2.7'
+  - '@angular/build@22.2.7'
+  - '@angular/cli@22.2.7'
+  - '@schematics/angular@22.2.7'

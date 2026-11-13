@@ -1,0 +1,23 @@
+# Local development database only. Production compose comes in F5.1.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: apartment-hunter-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: apartment
+      POSTGRES_PASSWORD: apartment
+      POSTGRES_DB: apartment_hunter
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U apartment -d apartment_hunter']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+    name: apartment-hunter-pgdata

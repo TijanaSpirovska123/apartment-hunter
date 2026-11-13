@@ -1,0 +1,26 @@
+{
+  "name": "@apartment-hunter/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "start": "node dist/main.js",
+    "lint": "oxlint --type-aware src/",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@apartment-hunter/shared": "workspace:*",
+    "pg-boss": "^12.38.2",
+    "playwright": "^1.65.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "oxlint": "^1.58.0",
+    "oxlint-tsgolint": "^7.0.2001",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

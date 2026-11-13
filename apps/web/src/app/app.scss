@@ -1,0 +1,11 @@
+.toolbar {
+  background: var(--mat-sys-surface-container);
+  color: var(--app-primary);
+  font: var(--mat-sys-title-large);
+}
+
+.content {
+  max-width: 720px;
+  margin: 32px auto;
+  padding: 0 16px;
+}

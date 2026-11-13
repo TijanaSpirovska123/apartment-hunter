@@ -1,0 +1,44 @@
+# Apartment Hunter
+
+Watches German rental portals, matches new listings against saved searches, notifies and applies.
+Full plan: [docs/PLAN.md](docs/PLAN.md).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `apps/web` | Angular 22 + Angular Material (dark, teal `#1ca698`, 16px radius) — http://localhost:4280 |
+| `apps/api` | NestJS 12 (ESM) — http://localhost:3000/api, proxied from the web app at `/api` |
+| `apps/worker` | Node + TypeScript; Playwright and pg-boss installed, no jobs yet |
+| `libs/shared` | `@apartment-hunter/shared` — TypeScript types used by api and worker |
+
+## Prerequisites
+
+- Node.js ≥ 22.22 (Angular 22 requirement)
+- pnpm (`npm install -g pnpm`)
+- Docker (for Postgres)
+
+## Setup
+
+```sh
+pnpm install
+cp .env.example .env                 # never commit .env
+pnpm db:up                           # Postgres 16 on localhost:5432 (docker-compose.dev.yml)
+pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only needed from F0.3 on
+```
+
+## Scripts (from the repo root)
+
+| Command | Does |
+| --- | --- |
+| `pnpm dev` | Builds `libs/shared`, then runs web, api, worker and a shared-lib watcher together |
+| `pnpm lint` | oxlint in every package |
+| `pnpm test` | Vitest in every package (Angular via `ng test`) |
+| `pnpm build` | Production build of every package |
+| `pnpm db:up` / `pnpm db:down` | Start / stop the dev database (data stays in the `apartment-hunter-pgdata` volume) |
+
+## Notes
+
+- The api, worker and shared packages are ESM: relative imports end in `.js`.
+- `libs/shared` is consumed from its `dist/` build; the root `dev`, `lint` and `test` scripts build it first.
+- Never commit `.env`, `uploads/`, `sessions/`, PDFs or credentials (see `.gitignore` and `CLAUDE.md`).

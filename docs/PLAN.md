@@ -162,9 +162,9 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 ### Phase 0 — Prove the connectors (go / no-go)
 
-- [ ] **F0.1 Scaffold.** pnpm monorepo: `apps/web` (Angular), `apps/api` (NestJS), `apps/worker` (Node + Playwright + pg-boss), `libs/shared` (types). `docker-compose.dev.yml` with Postgres 16. `.gitignore` excludes `.env`, `uploads/`, `sessions/`, `*.pdf`.
+- [x] **F0.1 Scaffold.** pnpm monorepo: `apps/web` (Angular), `apps/api` (NestJS), `apps/worker` (Node + Playwright + pg-boss), `libs/shared` (types). `docker-compose.dev.yml` with Postgres 16. `.gitignore` excludes `.env`, `uploads/`, `sessions/`, `*.pdf`.
   - `pnpm dev` starts all three; `pnpm lint` and `pnpm test` pass.
-- [ ] **F0.2 Connector interface.** In `libs/shared`: `PortalConnector { portal; search(params): Promise<NormalizedListing[]>; login?(account); apply?(listing, application) }` and a `NormalizedListing` type matching the `listings` table.
+- [x] **F0.2 Connector interface.** In `libs/shared`: `PortalConnector { portal; search(params): Promise<NormalizedListing[]>; login?(account); apply?(listing, application) }` and a `NormalizedListing` type matching the `listings` table.
   - Unit tests cover normalising rent strings ("1.150 €"), m² and rooms ("3,5").
 - [ ] **F0.3 Read connectors.** ImmoScout24 (mobile JSON API), Immowelt, Immonet, Kleinanzeigen (Playwright), WG-Gesucht. CLI `pnpm spike <portal> <searchUrl>` prints the 20 newest listings as JSON.
   - Each returns ≥ 1 listing for a Freiburg search with external_id, url, title, rent, m², rooms.

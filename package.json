@@ -1,0 +1,18 @@
+{
+  "name": "apartment-hunter",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "build:shared": "pnpm --filter @apartment-hunter/shared build",
+    "dev": "pnpm build:shared && pnpm --recursive --parallel --stream run dev",
+    "build": "pnpm --recursive run build",
+    "lint": "pnpm build:shared && pnpm --recursive run lint",
+    "test": "pnpm build:shared && pnpm --recursive run test",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d",
+    "db:down": "docker compose -f docker-compose.dev.yml down"
+  }
+}
