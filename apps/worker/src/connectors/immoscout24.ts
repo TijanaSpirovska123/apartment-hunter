@@ -64,7 +64,8 @@ export function toMobileSearchUrl(searchUrl: string): string {
   }
   mobile.searchParams.set('sorting', '-firstactivation');
   mobile.searchParams.set('pagenumber', '1');
-  return mobile.toString();
+  // The API expects geocoordinates as "lat;lng;km" with literal semicolons (HTTP 412 when encoded).
+  return mobile.toString().replace(/%3B/gi, ';');
 }
 
 interface MobileItem {

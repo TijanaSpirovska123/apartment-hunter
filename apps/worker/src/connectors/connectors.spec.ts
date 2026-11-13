@@ -216,14 +216,14 @@ describe('ImmoScout24', () => {
   });
 
   it('translates a radius search URL', () => {
-    const url = new URL(
-      toMobileSearchUrl(
-        'https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99;7.84;5.0',
-      ),
+    const mobile = toMobileSearchUrl(
+      'https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99;7.84;5.0',
     );
+    const url = new URL(mobile);
     expect(url.searchParams.get('searchType')).toBe('radius');
     expect(url.searchParams.get('geocoordinates')).toBe('47.99;7.84;5.0');
     expect(url.searchParams.has('geocodes')).toBe(false);
+    expect(url.search).toContain('geocoordinates=47.99;7.84;5.0');
   });
 
   it('rejects non-search pages', () => {

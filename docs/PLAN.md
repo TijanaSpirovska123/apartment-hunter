@@ -94,7 +94,9 @@ portal_accounts (id uuid pk, user_id fk, portal text,      -- immoscout24 | immo
 
 -- what you are looking for
 searches (id uuid pk, user_id fk, name, active bool,
-  city, radius_km, min_rooms numeric, min_m2 int, max_warm_rent_eur int,
+  city, radius_km,
+  min_rooms numeric, max_rooms numeric, min_m2 int, max_m2 int,
+  min_rent_eur int, max_rent_eur int,                      -- compared with warm rent, or cold rent when warm is unknown
   area_places text[],                                      -- towns in the area: Freiburg, Denzlingen, Waldkirch, Emmendingen ...
   area_zips text[],                                        -- their postcodes: 79098–79117, 79211, 79183, 79312 ...
   description text,                                        -- free text: "balcony, quiet, near S-Bahn ..."
@@ -172,7 +174,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 - [ ] **F0.3 Read connectors.** ImmoScout24 (mobile JSON API), Immowelt, Immonet, Kleinanzeigen (Playwright), WG-Gesucht. CLI `pnpm spike <portal> <searchUrl>` prints the 20 newest listings as JSON.
   - Each returns ≥ 1 listing for a Freiburg search with external_id, url, title, rent, m², rooms.
   - Captcha or block page → throws `PortalBlockedError` instead of returning nothing.
-  - **Status 2026-11-13 (live spikes from home):** Kleinanzeigen ✅ 20 listings (Freiburg + 20 km); WG-Gesucht ✅ 20 listings (Freiburg = city `43`; one URL per town); ImmoScout24 ✅ 20 listings for a region URL, radius URL → HTTP 412 (use one region URL per town); Immowelt 🚫 HTTP 403 → `PortalBlockedError` as designed, candidate for the e-mail fallback (F2.5); Immonet has merged into Immowelt, so it is covered by Immowelt.
+  - **Status 2026-11-13 (live spikes from home):** Kleinanzeigen ✅ 20 listings (Freiburg + 20 km); WG-Gesucht ✅ 20 listings (Freiburg = city `43`; one URL per town); ImmoScout24 ✅ 20 listings for both a region URL and a radius URL (Freiburg + 20 km incl. Denzlingen, Emmendingen; the API needs literal `;` in `geocoordinates`); Immowelt 🚫 HTTP 403 → `PortalBlockedError` as designed, candidate for the e-mail fallback (F2.5); Immonet has merged into Immowelt, so it is covered by Immowelt.
 - [ ] **F0.4 Local soak test.** Run the spike on your own computer every 5 min for 24 h; write `docs/connector-report.md`: portal, success rate, blocks seen.
   - Decision recorded: which portals go live, which use the e-mail-alert fallback.
 
@@ -185,6 +187,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 - [ ] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
   - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
 - [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.
+  - The owner sets everything in the UI: **towns** (pick Freiburg, Denzlingen, Waldkirch, Emmendingen, …; postcodes filled in), **rent from–to**, **rooms from–to**, **m² from–to**. Each bound optional.
   - A search covers an **area**, not one city: e.g. Freiburg + Denzlingen, Waldkirch, Emmendingen. Stored as `area_places` + `area_zips`.
   - **Several search URLs per portal**: a radius ("Umkreis") URL where the portal has one (ImmoScout24, Kleinanzeigen `…r20`, Immowelt/Immonet), otherwise one URL per town (WG-Gesucht). The scheduler (F2.1) crawls each URL.
   - Form validation; list shows each search's last crawl time and match count.
