@@ -9,7 +9,8 @@
     "start": "node dist/main.js",
     "lint": "oxlint --type-aware src/",
     "test": "vitest run",
-    "spike": "tsx src/spike.ts"
+    "spike": "tsx src/spike.ts",
+    "soak": "tsx src/soak.ts"
   },
   "dependencies": {
     "@apartment-hunter/shared": "workspace:*",
