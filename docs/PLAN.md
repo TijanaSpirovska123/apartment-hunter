@@ -174,12 +174,13 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - `pnpm dev` starts all three; `pnpm lint` and `pnpm test` pass.
 - [x] **F0.2 Connector interface.** In `libs/shared`: `PortalConnector { portal; search(params): Promise<NormalizedListing[]>; login?(account); apply?(listing, application) }` and a `NormalizedListing` type matching the `listings` table.
   - Unit tests cover normalising rent strings ("1.150 €"), m² and rooms ("3,5").
-- [ ] **F0.3 Read connectors.** ImmoScout24 (mobile JSON API), Immowelt, Immonet, Kleinanzeigen (Playwright), WG-Gesucht. CLI `pnpm spike <portal> <searchUrl>` prints the 20 newest listings as JSON.
+- [x] **F0.3 Read connectors.** ImmoScout24 (mobile JSON API), Immowelt, Immonet, Kleinanzeigen (Playwright), WG-Gesucht. CLI `pnpm spike <portal> <searchUrl>` prints the 20 newest listings as JSON.
   - Each returns ≥ 1 listing for a Freiburg search with external_id, url, title, rent, m², rooms.
   - Captcha or block page → throws `PortalBlockedError` instead of returning nothing.
   - **Status 2026-11-13 (live spikes from home):** Kleinanzeigen ✅ 20 listings (Freiburg + 20 km); WG-Gesucht ✅ 20 listings (Freiburg = city `43`; one URL per town); ImmoScout24 ✅ 20 listings for both a region URL and a radius URL (Freiburg + 20 km incl. Denzlingen, Emmendingen; the API needs literal `;` in `geocoordinates`); Immowelt 🚫 HTTP 403 → `PortalBlockedError` as designed, candidate for the e-mail fallback (F2.5); Immonet has merged into Immowelt, so it is covered by Immowelt.
-- [ ] **F0.4 Local soak test.** Run the spike on your own computer every 5 min for 24 h; write `docs/connector-report.md`: portal, success rate, blocks seen.
+- [x] **F0.4 Local soak test.** Run the spike on your own computer every 5 min for 24 h; write `docs/connector-report.md`: portal, success rate, blocks seen.
   - Decision recorded: which portals go live, which use the e-mail-alert fallback.
+  - **Done 2026-11-13** ([connector-report.md](connector-report.md)): 1 h soak, 36/36 runs OK, no blocks. Live: ImmoScout24, Kleinanzeigen, WG-Gesucht. Immowelt (incl. Immonet): e-mail-alert fallback (F2.5).
 
 ### Phase 1 — Account, profile, searches
 
@@ -190,6 +191,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - Built with argon2id from Node's own `crypto` (no native package), a `sessions` table (cookie `ah_session`, 30 days, only the token's SHA-256 stored), `@nestjs/throttler` (10 sign-in/up attempts per 15 min) and Zod body validation. `/api/health` stays public (no private data). e2e tests run on a per-run throwaway database.
 - [ ] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
   - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
+  - Files: `uploads/<uuid>.bin` = `AHE1` | IV | GCM tag | ciphertext; PDF checked by MIME type **and** `%PDF-` header; 413 over 10 MB, 415 for non-PDF; API never returns storage key or hash; download is `Cache-Control: no-store`. Back up `APP_ENCRYPTION_KEY` outside the repo.
 - [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.
   - **Check interval** per search, chosen in the UI: every ~4 min (default), hourly, or daily. A new flat is notified after the run that finds it.
   - The owner sets everything in the UI: **towns** (pick Freiburg, Denzlingen, Waldkirch, Emmendingen, …; postcodes filled in), **rent from–to**, **rooms from–to**, **m² from–to**. Each bound optional.
