@@ -1,11 +1,21 @@
 .toolbar {
+  gap: 12px;
   background: var(--mat-sys-surface-container);
   color: var(--app-primary);
   font: var(--mat-sys-title-large);
 }
 
-.content {
-  max-width: 720px;
-  margin: 32px auto;
-  padding: 0 16px;
+.spacer {
+  flex: 1;
+}
+
+.email {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-medium);
+}
+
+@media (max-width: 480px) {
+  .email {
+    display: none;
+  }
 }

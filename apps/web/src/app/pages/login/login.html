@@ -1,0 +1,50 @@
+<mat-card appearance="outlined" class="card">
+  @if (busy()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  <mat-card-header>
+    <mat-card-title>{{ signUpMode() ? 'Create the owner account' : 'Sign in' }}</mat-card-title>
+    @if (signUpMode()) {
+      <mat-card-subtitle>One account only. Sign-up closes once it exists.</mat-card-subtitle>
+    }
+  </mat-card-header>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-card-content class="fields">
+      <mat-form-field appearance="outline">
+        <mat-label>E-mail</mat-label>
+        <input matInput type="email" formControlName="email" autocomplete="username" required />
+        @if (form.controls.email.hasError('email')) {
+          <mat-error>Enter a valid e-mail address.</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Password</mat-label>
+        <input
+          matInput
+          type="password"
+          formControlName="password"
+          [attr.autocomplete]="signUpMode() ? 'new-password' : 'current-password'"
+          required
+        />
+        @if (signUpMode()) {
+          <mat-hint>At least 12 characters.</mat-hint>
+        }
+        @if (form.controls.password.hasError('minlength')) {
+          <mat-error>Use at least 12 characters.</mat-error>
+        }
+      </mat-form-field>
+
+      @if (error(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+    </mat-card-content>
+
+    <mat-card-actions align="end">
+      <button mat-flat-button type="submit" [disabled]="form.invalid || busy()">
+        {{ signUpMode() ? 'Create account' : 'Sign in' }}
+      </button>
+    </mat-card-actions>
+  </form>
+</mat-card>

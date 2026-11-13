@@ -1,20 +1,10 @@
 <mat-toolbar class="toolbar">
   <span>{{ title }}</span>
+  <span class="spacer"></span>
+  @if (auth.user(); as user) {
+    <span class="email">{{ user.email }}</span>
+    <button mat-button type="button" (click)="signOut()">Sign out</button>
+  }
 </mat-toolbar>
-
-<main class="content">
-  <mat-card appearance="outlined">
-    <mat-card-header>
-      <mat-card-title>Scaffold ready</mat-card-title>
-      <mat-card-subtitle>F0.1 — web, api and worker are running</mat-card-subtitle>
-    </mat-card-header>
-    <mat-card-content>
-      <p>Features arrive one at a time. See docs/PLAN.md.</p>
-    </mat-card-content>
-    <mat-card-actions>
-      <a mat-flat-button href="/api/health" target="_blank" rel="noopener">API health</a>
-    </mat-card-actions>
-  </mat-card>
-</main>
 
 <router-outlet />

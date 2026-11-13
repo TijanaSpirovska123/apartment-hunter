@@ -78,6 +78,8 @@ One language end to end — TypeScript — because the hard part is browser auto
 ```sql
 -- people and their application profile
 users (id uuid pk, email citext unique, password_hash, telegram_chat_id, created_at)
+sessions (id text pk,                                      -- sha256 of the random cookie token (F1.2)
+  user_id fk, created_at, expires_at)
 applicant_profiles (id uuid pk, user_id fk, display_name, household_size, occupation,
   net_income_eur int, move_in_date date, pets bool, smoker bool,
   about_text text,              -- the free text you write about yourselves
@@ -183,8 +185,9 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 - [x] **F1.1 Schema.** Prisma schema + migration for all tables above.
   - `prisma migrate deploy` runs clean on an empty DB; seed creates one demo user.
-- [ ] **F1.2 Auth.** One owner account for now: e-mail + password (argon2id), sign-up closed after the first user, session in an httpOnly secure cookie, login/logout pages in Angular Material dark theme.
+- [x] **F1.2 Auth.** One owner account for now: e-mail + password (argon2id), sign-up closed after the first user, session in an httpOnly secure cookie, login/logout pages in Angular Material dark theme.
   - Unauthenticated calls to any `/api` route except auth return 401.
+  - Built with argon2id from Node's own `crypto` (no native package), a `sessions` table (cookie `ah_session`, 30 days, only the token's SHA-256 stored), `@nestjs/throttler` (10 sign-in/up attempts per 15 min) and Zod body validation. `/api/health` stays public (no private data). e2e tests run on a per-run throwaway database.
 - [ ] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
   - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
 - [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.

@@ -24,12 +24,26 @@ model User {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   profile        ApplicantProfile?
+  sessions       Session[]
   portalAccounts PortalAccount[]
   searches       Search[]
   applications   Application[]
   notifications  Notification[]
 
   @@map("users")
+}
+
+/// Login sessions (F1.2). The cookie holds a random token; only its SHA-256 hash is stored here.
+model Session {
+  id        String   @id
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 model ApplicantProfile {
