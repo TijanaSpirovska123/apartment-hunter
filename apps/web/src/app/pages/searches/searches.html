@@ -1,0 +1,63 @@
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<header class="head">
+  <h1>Searches</h1>
+  <a mat-flat-button routerLink="/searches/new"><mat-icon>add</mat-icon> New search</a>
+</header>
+
+@for (search of searches(); track search.id) {
+  <mat-card appearance="outlined" class="search" [class.paused]="!search.active">
+    <mat-card-header>
+      <mat-card-title>{{ search.name }}</mat-card-title>
+      <mat-card-subtitle>{{ filters(search) }}</mat-card-subtitle>
+      <mat-slide-toggle
+        class="toggle"
+        [checked]="search.active"
+        (change)="toggle(search, $event.checked)"
+        [attr.aria-label]="search.active ? 'Pause ' + search.name : 'Resume ' + search.name"
+      >
+        {{ search.active ? 'Active' : 'Paused' }}
+      </mat-slide-toggle>
+    </mat-card-header>
+    <mat-card-content>
+      <p class="towns">
+        <mat-icon inline>place</mat-icon>
+        {{ search.areaPlaces.length ? search.areaPlaces.join(', ') : 'Any town' }}
+      </p>
+      <mat-chip-set aria-label="Portals">
+        @for (portal of search.portals; track portal) {
+          <mat-chip>{{ portalLabel(portal) }} · {{ search.portalSearchUrls[portal]?.length ?? 0 }} URL(s)</mat-chip>
+        }
+      </mat-chip-set>
+      @if (portalsWithoutUrl(search).length) {
+        <p class="warn">
+          <mat-icon inline>warning</mat-icon>
+          No search URL for {{ portalsWithoutUrl(search) }}: nothing to crawl there yet.
+        </p>
+      }
+      <dl class="stats">
+        <div><dt>Checks</dt><dd>{{ intervalLabel(search) }}</dd></div>
+        <div>
+          <dt>Last crawl</dt>
+          <dd class="last-crawl">{{ search.lastCrawlAt ? (search.lastCrawlAt | date: 'dd.MM.yyyy HH:mm') : 'Not yet' }}</dd>
+        </div>
+        <div><dt>Matches</dt><dd class="match-count">{{ search.matchCount }}</dd></div>
+        <div><dt>Apply</dt><dd>{{ search.autoApply ? 'Auto, score ≥ ' + search.minScore : 'One-tap' }}</dd></div>
+      </dl>
+    </mat-card-content>
+    <mat-card-actions align="end">
+      <button mat-button type="button" (click)="remove(search)"><mat-icon>delete</mat-icon> Delete</button>
+      <a mat-button [routerLink]="['/searches', search.id]"><mat-icon>edit</mat-icon> Edit</a>
+    </mat-card-actions>
+  </mat-card>
+} @empty {
+  @if (!loading()) {
+    <mat-card appearance="outlined">
+      <mat-card-content>
+        <p class="muted">No searches yet. Create one to say what you are looking for and where.</p>
+      </mat-card-content>
+    </mat-card>
+  }
+}

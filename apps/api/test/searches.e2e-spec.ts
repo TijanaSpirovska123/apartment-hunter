@@ -1,0 +1,155 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../src/app.module.js';
+import { hashSessionToken, newSessionToken, SESSION_COOKIE } from '../src/auth/session-token.js';
+import { configureApp } from '../src/configure-app.js';
+import { PrismaService } from '../src/prisma.service.js';
+
+// Runs on the per-run test database (vitest.config.e2e.ts).
+
+const freiburgArea = {
+  name: 'Freiburg + Umland',
+  active: true,
+  minRooms: 2.5,
+  maxRooms: 4,
+  minM2: 60,
+  maxM2: null,
+  minRentEur: null,
+  maxRentEur: 1400,
+  areaPlaces: ['Freiburg im Breisgau', 'Denzlingen', 'Emmendingen'],
+  areaZips: ['79312', '79211', '79098', '79098'],
+  description: 'Balkon, ruhig, nahe S-Bahn',
+  portals: ['immoscout24', 'wggesucht'],
+  portalSearchUrls: {
+    immoscout24: ['https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99591;7.85222;20.0'],
+    wggesucht: [
+      'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html',
+      'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html',
+    ],
+  },
+  checkInterval: '4min',
+  autoApply: false,
+  minScore: 70,
+};
+
+describe('searches (e2e)', () => {
+  let app: INestApplication;
+  let db: PrismaService['db'];
+  let cookie: string;
+  let otherCookie: string;
+  const http = () => request(app.getHttpServer());
+
+  async function sessionFor(email: string): Promise<string> {
+    const user = await db.user.create({ data: { email, passwordHash: '!test-only' } });
+    const token = newSessionToken();
+    await db.session.create({
+      data: { id: hashSessionToken(token), userId: user.id, expiresAt: new Date(Date.now() + 3_600_000) },
+    });
+    return `${SESSION_COOKIE}=${token}`;
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+    db = app.get(PrismaService).db;
+    cookie = await sessionFor('searches@example.com');
+    otherCookie = await sessionFor('someone-else@example.com');
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it.each([
+    ['get', '/api/searches'],
+    ['post', '/api/searches'],
+  ] as const)('%s %s without a session → 401', async (method, path) => {
+    await http()[method](path).expect(401);
+  });
+
+  it('creates, lists, reads, updates, pauses and deletes a search', async () => {
+    const created = await http().post('/api/searches').set('Cookie', cookie).send(freiburgArea).expect(201);
+    const id = created.body.id as string;
+    expect(created.body).toMatchObject({
+      ...freiburgArea,
+      areaZips: ['79098', '79211', '79312'], // de-duplicated and sorted
+      lastCrawlAt: null,
+      matchCount: 0,
+    });
+
+    const list = await http().get('/api/searches').set('Cookie', cookie).expect(200);
+    expect(list.body.map((s: { id: string }) => s.id)).toEqual([id]);
+
+    const updated = await http()
+      .put(`/api/searches/${id}`)
+      .set('Cookie', cookie)
+      .send({ ...freiburgArea, checkInterval: 'hourly', maxRentEur: null, portals: ['wggesucht'], portalSearchUrls: { wggesucht: [] } })
+      .expect(200);
+    expect(updated.body).toMatchObject({ checkInterval: 'hourly', maxRentEur: null, portals: ['wggesucht'], portalSearchUrls: {} });
+
+    const paused = await http().patch(`/api/searches/${id}/active`).set('Cookie', cookie).send({ active: false }).expect(200);
+    expect(paused.body.active).toBe(false);
+
+    await http().delete(`/api/searches/${id}`).set('Cookie', cookie).expect(204);
+    await http().get(`/api/searches/${id}`).set('Cookie', cookie).expect(404);
+  });
+
+  it('defaults to every 4 min when the owner keeps the default', async () => {
+    const created = await http().post('/api/searches').set('Cookie', cookie).send(freiburgArea).expect(201);
+    expect((await db.search.findUniqueOrThrow({ where: { id: created.body.id } })).checkInterval).toBe('4min');
+  });
+
+  it('shows the last crawl time and counts notified matches only', async () => {
+    const { body } = await http().post('/api/searches').set('Cookie', cookie).send(freiburgArea).expect(201);
+    const listing = (n: number) =>
+      db.listing.create({ data: { portal: 'wggesucht', externalId: `stats-${n}`, url: `https://www.wg-gesucht.de/${n}`, title: `Flat ${n}` } });
+    const [a, b, c] = await Promise.all([listing(1), listing(2), listing(3)]);
+    await db.listingMatch.createMany({
+      data: [
+        { searchId: body.id, listingId: a.id, decision: 'notify' },
+        { searchId: body.id, listingId: b.id, decision: 'auto_apply' },
+        { searchId: body.id, listingId: c.id, decision: 'skip' },
+      ],
+    });
+    const startedAt = new Date('2026-11-16T09:00:00Z');
+    await db.crawlRun.createMany({
+      data: [
+        { portal: 'wggesucht', searchId: body.id, startedAt: new Date('2026-11-16T08:56:00Z'), status: 'ok' },
+        { portal: 'wggesucht', searchId: body.id, startedAt, status: 'ok' },
+      ],
+    });
+
+    const read = await http().get(`/api/searches/${body.id}`).set('Cookie', cookie).expect(200);
+    expect(read.body).toMatchObject({ matchCount: 2, lastCrawlAt: startedAt.toISOString() });
+  });
+
+  it.each([
+    ['empty name', { name: '  ' }],
+    ['min above max', { minRooms: 4, maxRooms: 2 }],
+    ['rent min above max', { minRentEur: 1500, maxRentEur: 900 }],
+    ['rooms not in half steps', { minRooms: 2.3 }],
+    ['unknown interval', { checkInterval: '1min' }],
+    ['no portal', { portals: [] }],
+    ['unknown portal', { portals: ['craigslist'] }],
+    ['URL on another site', { portalSearchUrls: { immoscout24: ['https://www.kleinanzeigen.de/s-wohnung-mieten/freiburg/c203l9364r20'] } }],
+    ['URL for a portal that is not selected', { portalSearchUrls: { kleinanzeigen: ['https://www.kleinanzeigen.de/s-wohnung-mieten/freiburg/c203l9364r20'] } }],
+    ['bad postcode', { areaZips: ['7909'] }],
+    ['score over 100', { minScore: 101 }],
+  ])('rejects %s with 400', async (_, change) => {
+    await http().post('/api/searches').set('Cookie', cookie).send({ ...freiburgArea, ...change }).expect(400);
+  });
+
+  it("never shows or changes another user's search", async () => {
+    const { body } = await http().post('/api/searches').set('Cookie', cookie).send(freiburgArea).expect(201);
+    const theirs = await http().get('/api/searches').set('Cookie', otherCookie).expect(200);
+    expect(theirs.body).toEqual([]);
+    await http().get(`/api/searches/${body.id}`).set('Cookie', otherCookie).expect(404);
+    await http().put(`/api/searches/${body.id}`).set('Cookie', otherCookie).send(freiburgArea).expect(404);
+    await http().patch(`/api/searches/${body.id}/active`).set('Cookie', otherCookie).send({ active: false }).expect(404);
+    await http().delete(`/api/searches/${body.id}`).set('Cookie', otherCookie).expect(404);
+    await http().get(`/api/searches/${body.id}`).set('Cookie', cookie).expect(200);
+  });
+});

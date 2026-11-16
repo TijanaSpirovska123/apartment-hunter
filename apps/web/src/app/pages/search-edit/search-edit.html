@@ -1,0 +1,176 @@
+@if (loading() || busy()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<form [formGroup]="form" (ngSubmit)="save()">
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>{{ id() ? 'Edit search' : 'New search' }}</mat-card-title>
+      <mat-card-subtitle>Every limit is optional. Listings outside them are stored but never notified.</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content class="grid">
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>Name</mat-label>
+        <input matInput formControlName="name" placeholder="Freiburg + Umland, 3 rooms" />
+        @if (form.controls.name.hasError('required')) {
+          <mat-error>Give the search a name.</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Rooms from</mat-label>
+        <input matInput type="number" min="1" max="20" step="0.5" formControlName="minRooms" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Rooms to</mat-label>
+        <input matInput type="number" min="1" max="20" step="0.5" formControlName="maxRooms" />
+        @if (rangeError('maxRooms')) {
+          <mat-hint class="error">Below “Rooms from”.</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Size from</mat-label>
+        <input matInput type="number" min="1" max="1000" formControlName="minM2" />
+        <span matTextSuffix>m²</span>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Size to</mat-label>
+        <input matInput type="number" min="1" max="1000" formControlName="maxM2" />
+        <span matTextSuffix>m²</span>
+        @if (rangeError('maxM2')) {
+          <mat-hint class="error">Below “Size from”.</mat-hint>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline">
+        <mat-label>Rent from</mat-label>
+        <input matInput type="number" min="0" max="20000" formControlName="minRentEur" />
+        <span matTextSuffix>€</span>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Rent to</mat-label>
+        <input matInput type="number" min="0" max="20000" formControlName="maxRentEur" />
+        <span matTextSuffix>€</span>
+        @if (rangeError('maxRentEur')) {
+          <mat-hint class="error">Below “Rent from”.</mat-hint>
+        } @else {
+          <mat-hint>Warm rent; cold rent when warm is unknown.</mat-hint>
+        }
+      </mat-form-field>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Area</mat-card-title>
+      <mat-card-subtitle>Matched by postcode, or by town name when a listing has none.</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content class="grid">
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>Towns</mat-label>
+        <mat-select formControlName="areaPlaces" multiple>
+          @for (town of towns; track town.name) {
+            <mat-option [value]="town.name">{{ town.name }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>Choosing a town fills in its postcodes below.</mat-hint>
+      </mat-form-field>
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>Postcodes</mat-label>
+        <textarea matInput rows="2" formControlName="areaZips" placeholder="79098, 79211, …"></textarea>
+        @if (form.controls.areaZips.hasError('zips')) {
+          <mat-error>Not a 5-digit postcode: {{ form.controls.areaZips.getError('zips') }}</mat-error>
+        } @else {
+          <mat-hint>Add or remove postcodes by hand if needed.</mat-hint>
+        }
+      </mat-form-field>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>What you are looking for</mat-card-title>
+    </mat-card-header>
+    <mat-card-content class="grid">
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>Description</mat-label>
+        <textarea matInput rows="4" formControlName="description" placeholder="Balkon, ruhig, nahe S-Bahn, keine Erdgeschosswohnung …"></textarea>
+        <mat-hint>Free text, German or English. Each new listing is scored against it.</mat-hint>
+      </mat-form-field>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Portals</mat-card-title>
+      <mat-card-subtitle>Paste each portal's own search URL, sorted by newest. Swap offers and short-term sublets are never notified.</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      @for (portal of portalOptions; track portal.value) {
+        <section class="portal">
+          <mat-checkbox [checked]="selected(portal.value)" (change)="togglePortal(portal.value, $event.checked)">
+            {{ portal.label }}
+          </mat-checkbox>
+          @if (selected(portal.value)) {
+            <p class="muted hint">{{ portal.hint }}</p>
+            @for (url of urls[portal.value].controls; track url; let i = $index) {
+              <div class="url">
+                <mat-form-field appearance="outline">
+                  <mat-label>Search URL</mat-label>
+                  <input matInput type="url" [formControl]="url" [placeholder]="'https://www.' + portal.host + '/…'" />
+                  @if (url.hasError('portalUrl')) {
+                    <mat-error>Must be a link on {{ portal.host }}.</mat-error>
+                  }
+                </mat-form-field>
+                <button mat-icon-button type="button" (click)="removeUrl(portal.value, i)" aria-label="Remove URL">
+                  <mat-icon>close</mat-icon>
+                </button>
+              </div>
+            }
+            <button mat-button type="button" (click)="addUrl(portal.value)"><mat-icon>add</mat-icon> Add URL</button>
+          }
+        </section>
+      }
+      @if (form.controls.portals.touched && form.controls.portals.hasError('required')) {
+        <p class="error">Choose at least one portal.</p>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Checking and applying</mat-card-title>
+    </mat-card-header>
+    <mat-card-content class="grid">
+      <mat-form-field appearance="outline">
+        <mat-label>Check for new flats</mat-label>
+        <mat-select formControlName="checkInterval">
+          @for (o of intervals; track o.value) {
+            <mat-option [value]="o.value">{{ o.label }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>A new flat is notified after the check that finds it.</mat-hint>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Minimum score</mat-label>
+        <input matInput type="number" min="0" max="100" formControlName="minScore" />
+        <mat-hint>0–100. Lower scores are not notified.</mat-hint>
+      </mat-form-field>
+      <div class="toggles wide">
+        <mat-slide-toggle formControlName="active">Active</mat-slide-toggle>
+        <mat-slide-toggle formControlName="autoApply">Apply automatically</mat-slide-toggle>
+      </div>
+      @if (form.controls.autoApply.value) {
+        <p class="muted wide">
+          Only on portals that allow it and only for flats scoring at least {{ form.controls.minScore.value }}. Otherwise
+          you get a one-tap Apply button.
+        </p>
+      }
+    </mat-card-content>
+    <mat-card-actions align="end">
+      <a mat-button routerLink="/searches">Cancel</a>
+      <button mat-flat-button type="submit" [disabled]="busy()">Save search</button>
+    </mat-card-actions>
+  </mat-card>
+</form>

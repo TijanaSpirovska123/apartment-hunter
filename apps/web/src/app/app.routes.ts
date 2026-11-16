@@ -20,5 +20,23 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/profile/profile').then((m) => m.ProfilePage),
     title: 'Profile · Apartment Hunter',
   },
+  {
+    path: 'searches',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/searches/searches').then((m) => m.SearchesPage),
+    title: 'Searches · Apartment Hunter',
+  },
+  {
+    path: 'searches/new',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/search-edit/search-edit').then((m) => m.SearchEditPage),
+    title: 'New search · Apartment Hunter',
+  },
+  {
+    path: 'searches/:id',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/search-edit/search-edit').then((m) => m.SearchEditPage),
+    title: 'Edit search · Apartment Hunter',
+  },
   { path: '**', redirectTo: '' },
 ];

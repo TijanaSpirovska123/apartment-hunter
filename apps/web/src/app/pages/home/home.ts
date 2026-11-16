@@ -4,7 +4,7 @@ import { MatCardModule } from '@angular/material/card';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 
-/** Placeholder start page behind the login; searches and matches arrive in F1.4 and later. */
+/** Start page behind the login; matches arrive in Phase 3. */
 @Component({
   selector: 'app-home',
   imports: [MatCardModule, MatButtonModule, RouterLink],
@@ -15,10 +15,11 @@ import { AuthService } from '../../core/auth.service';
         <mat-card-subtitle>Signed in as {{ auth.user()?.email }}</mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
-        <p>Start with your applicant profile and documents. Searches come next (F1.4).</p>
+        <p>Fill in your applicant profile and documents, then create a search: towns, rent, rooms, size and the portals to watch.</p>
       </mat-card-content>
       <mat-card-actions>
-        <a mat-flat-button routerLink="/profile">Open profile</a>
+        <a mat-flat-button routerLink="/searches">Searches</a>
+        <a mat-button routerLink="/profile">Profile</a>
       </mat-card-actions>
     </mat-card>
   `,

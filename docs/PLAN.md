@@ -192,12 +192,13 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 - [x] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
   - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
   - Files: `uploads/<uuid>.bin` = `AHE1` | IV | GCM tag | ciphertext; PDF checked by MIME type **and** `%PDF-` header; 413 over 10 MB, 415 for non-PDF; API never returns storage key or hash; download is `Cache-Control: no-store`. Back up `APP_ENCRYPTION_KEY` outside the repo.
-- [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.
+- [x] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.
   - **Check interval** per search, chosen in the UI: every ~4 min (default), hourly, or daily. A new flat is notified after the run that finds it.
   - The owner sets everything in the UI: **towns** (pick Freiburg, Denzlingen, Waldkirch, Emmendingen, …; postcodes filled in), **rent from–to**, **rooms from–to**, **m² from–to**. Each bound optional.
   - A search covers an **area**, not one city: e.g. Freiburg + Denzlingen, Waldkirch, Emmendingen. Stored as `area_places` + `area_zips`.
   - **Several search URLs per portal**: a radius ("Umkreis") URL where the portal has one (ImmoScout24, Kleinanzeigen `…r20`, Immowelt/Immonet), otherwise one URL per town (WG-Gesucht). The scheduler (F2.1) crawls each URL.
   - Form validation; list shows each search's last crawl time and match count.
+  - Built: `/api/searches` (list, get, create, PUT, `PATCH :id/active` to pause/resume, delete), always scoped to the signed-in user (another user's search → 404). Zod checks each from ≤ to, rooms in 0.5 steps, 5-digit postcodes, ≥ 1 portal, and that every URL is on its portal's site and belongs to a selected portal. Match count = matches with decision `notify` or `auto_apply`. Angular pages `/searches` and `/searches/new` / `/searches/:id`; the town list (Freiburg + 20 nearby towns) fills postcodes, which stay editable. Immonet is not offered separately (merged into Immowelt). Search URLs stay optional; the list warns when a selected portal has none.
 - [ ] **F1.5 Portal accounts.** Save username/password per portal (encrypted). Helper `pnpm portal-login <portal>` opens a visible browser, you log in by hand, it saves the Playwright storageState to your account via the API.
   - Status `ok` / `needs_login` / `blocked`; passwords never in API responses or logs.
 
