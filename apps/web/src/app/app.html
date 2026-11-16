@@ -1,5 +1,10 @@
 <mat-toolbar class="toolbar">
-  <span>{{ title }}</span>
+  <a routerLink="/" class="brand">{{ title }}</a>
+  @if (auth.user(); as user) {
+    <nav class="nav">
+      <a mat-button routerLink="/profile" routerLinkActive="active">Profile</a>
+    </nav>
+  }
   <span class="spacer"></span>
   @if (auth.user(); as user) {
     <span class="email">{{ user.email }}</span>

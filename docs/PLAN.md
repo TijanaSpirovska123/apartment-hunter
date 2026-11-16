@@ -189,7 +189,7 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 - [x] **F1.2 Auth.** One owner account for now: e-mail + password (argon2id), sign-up closed after the first user, session in an httpOnly secure cookie, login/logout pages in Angular Material dark theme.
   - Unauthenticated calls to any `/api` route except auth return 401.
   - Built with argon2id from Node's own `crypto` (no native package), a `sessions` table (cookie `ah_session`, 30 days, only the token's SHA-256 stored), `@nestjs/throttler` (10 sign-in/up attempts per 15 min) and Zod body validation. `/api/health` stays public (no private data). e2e tests run on a per-run throwaway database.
-- [ ] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
+- [x] **F1.3 Profile and documents.** Edit applicant profile and members; upload PDFs (max 10 MB, `application/pdf` only), encrypted with AES-256-GCM using `APP_ENCRYPTION_KEY`; list, download, delete.
   - File on disk is not readable as a PDF; download returns original bytes (sha256 matches).
   - Files: `uploads/<uuid>.bin` = `AHE1` | IV | GCM tag | ciphertext; PDF checked by MIME type **and** `%PDF-` header; 413 over 10 MB, 415 for non-PDF; API never returns storage key or hash; download is `Cache-Control: no-store`. Back up `APP_ENCRYPTION_KEY` outside the repo.
 - [ ] **F1.4 Searches.** CRUD: hard filters, free-text description, portals, optional portal search URLs, auto-apply toggle, min score.

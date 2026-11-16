@@ -24,6 +24,7 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 ```sh
 pnpm install
 cp .env.example .env                 # never commit .env
+# set APP_ENCRYPTION_KEY in .env (command in .env.example) and back it up: without it uploaded PDFs cannot be decrypted
 pnpm db:up                           # Postgres 16 on localhost:5432 (docker-compose.dev.yml)
 pnpm db:migrate                      # apply migrations (prisma migrate deploy)
 pnpm db:seed                         # one demo user (cannot log in)

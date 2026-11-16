@@ -5,6 +5,15 @@
   font: var(--mat-sys-title-large);
 }
 
+.brand {
+  color: inherit;
+  text-decoration: none;
+}
+
+.nav .active {
+  color: var(--app-primary);
+}
+
 .spacer {
   flex: 1;
 }

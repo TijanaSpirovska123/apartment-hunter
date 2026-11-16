@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
@@ -20,7 +22,13 @@ export default defineConfig({
     root: './',
     include: ['**/*.e2e-spec.ts'],
     globalSetup: ['./test/global-setup.ts'],
-    env: { DATABASE_URL: testDatabaseUrl.toString(), COOKIE_SECURE: 'true' },
+    env: {
+      DATABASE_URL: testDatabaseUrl.toString(),
+      COOKIE_SECURE: 'true',
+      // Throwaway key and folder: the tests never touch real documents.
+      APP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      UPLOADS_DIR: mkdtempSync(resolve(tmpdir(), 'ah-e2e-uploads-')),
+    },
     fileParallelism: false,
   },
 });

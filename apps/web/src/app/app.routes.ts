@@ -14,5 +14,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/home/home').then((m) => m.Home),
     title: 'Apartment Hunter',
   },
+  {
+    path: 'profile',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/profile/profile').then((m) => m.ProfilePage),
+    title: 'Profile · Apartment Hunter',
+  },
   { path: '**', redirectTo: '' },
 ];

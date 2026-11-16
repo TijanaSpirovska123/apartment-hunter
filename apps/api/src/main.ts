@@ -3,15 +3,12 @@ import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { configureApp } from './configure-app.js';
+import { findRepoRoot } from './repo-root.js';
 
-// DATABASE_URL etc. from the repo-root .env in development; in production they come from the environment.
-// Runs from src/ (tsx) or dist/src/ (build), so walk up to the folder with pnpm-workspace.yaml.
-for (let dir = import.meta.dirname; dir !== resolve(dir, '..'); dir = resolve(dir, '..')) {
-  if (existsSync(resolve(dir, 'pnpm-workspace.yaml'))) {
-    if (existsSync(resolve(dir, '.env'))) process.loadEnvFile(resolve(dir, '.env'));
-    break;
-  }
-}
+// DATABASE_URL, APP_ENCRYPTION_KEY etc. from the repo-root .env in development;
+// in production they come from the environment.
+const root = findRepoRoot();
+if (root && existsSync(resolve(root, '.env'))) process.loadEnvFile(resolve(root, '.env'));
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);

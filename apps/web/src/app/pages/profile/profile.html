@@ -1,0 +1,121 @@
+@if (loading() || busy()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<form [formGroup]="form" (ngSubmit)="save()">
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Applicant profile</mat-card-title>
+      <mat-card-subtitle>Used to write your application messages.</mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content class="grid">
+      <mat-form-field appearance="outline">
+        <mat-label>Name shown to landlords</mat-label>
+        <input matInput formControlName="displayName" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Occupation</mat-label>
+        <input matInput formControlName="occupation" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>People in the household</mat-label>
+        <input matInput type="number" min="1" max="20" formControlName="householdSize" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Net household income</mat-label>
+        <input matInput type="number" min="0" formControlName="netIncomeEur" />
+        <span matTextSuffix>€ / month</span>
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Move-in from</mat-label>
+        <input matInput type="date" formControlName="moveInDate" />
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Message language</mat-label>
+        <mat-select formControlName="messageLanguage">
+          <mat-option value="de">German</mat-option>
+          <mat-option value="en">English</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <div class="checks">
+        <mat-checkbox formControlName="pets">Pets</mat-checkbox>
+        <mat-checkbox formControlName="smoker">Smoker</mat-checkbox>
+      </div>
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>About you</mat-label>
+        <textarea matInput rows="5" formControlName="aboutText"></textarea>
+        <mat-hint>Who you are, why you are moving, what makes you good tenants.</mat-hint>
+      </mat-form-field>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined">
+    <mat-card-header>
+      <mat-card-title>Household members</mat-card-title>
+    </mat-card-header>
+    <mat-card-content>
+      @for (member of members.controls; track member; let i = $index) {
+        <div class="member" [formGroup]="$any(member)">
+          <mat-form-field appearance="outline">
+            <mat-label>Full name</mat-label>
+            <input matInput formControlName="fullName" />
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Role</mat-label>
+            <input matInput formControlName="role" placeholder="main applicant, partner …" />
+          </mat-form-field>
+          <button mat-icon-button type="button" (click)="removeMember(i)" aria-label="Remove member">
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      } @empty {
+        <p class="muted">No members yet.</p>
+      }
+      <button mat-button type="button" (click)="addMember()"><mat-icon>add</mat-icon> Add member</button>
+    </mat-card-content>
+    <mat-card-actions align="end">
+      <button mat-flat-button type="submit" [disabled]="form.invalid || members.invalid || busy()">Save profile</button>
+    </mat-card-actions>
+  </mat-card>
+</form>
+
+<mat-card appearance="outlined">
+  <mat-card-header>
+    <mat-card-title>Documents</mat-card-title>
+    <mat-card-subtitle>PDF only, max 10 MB. Stored encrypted; never shared as a public link.</mat-card-subtitle>
+  </mat-card-header>
+  <mat-card-content>
+    <div class="upload">
+      <mat-form-field appearance="outline">
+        <mat-label>Type</mat-label>
+        <mat-select [value]="uploadKind()" (valueChange)="uploadKind.set($event)">
+          @for (kind of kinds; track kind.value) {
+            <mat-option [value]="kind.value">{{ kind.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <input #file type="file" accept="application/pdf" hidden (change)="upload(file)" />
+      <button mat-flat-button type="button" (click)="file.click()" [disabled]="busy()">
+        <mat-icon>upload_file</mat-icon> Upload PDF
+      </button>
+    </div>
+
+    <mat-list>
+      @for (doc of documents(); track doc.id) {
+        <mat-list-item>
+          <mat-icon matListItemIcon>picture_as_pdf</mat-icon>
+          <span matListItemTitle>{{ doc.filename }}</span>
+          <span matListItemLine>
+            {{ kindLabel(doc.kind) }} · {{ doc.sizeBytes / 1024 | number: '1.0-0' }} KB · {{ doc.createdAt | date: 'dd.MM.yyyy' }}
+          </span>
+          <span matListItemMeta class="actions">
+            <a mat-icon-button [href]="downloadUrl(doc)" aria-label="Download"><mat-icon>download</mat-icon></a>
+            <button mat-icon-button type="button" (click)="remove(doc)" aria-label="Delete"><mat-icon>delete</mat-icon></button>
+          </span>
+        </mat-list-item>
+      } @empty {
+        <p class="muted">No documents uploaded yet.</p>
+      }
+    </mat-list>
+  </mat-card-content>
+</mat-card>
