@@ -1,0 +1,76 @@
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<header class="head">
+  <h1>Portal accounts</h1>
+  <p class="muted">
+    Create each account yourself on the portal; the app never signs up for you. Passwords and logins are stored
+    encrypted and are never shown again.
+  </p>
+</header>
+
+@for (portal of portals; track portal.value) {
+  @let account = accounts()[portal.value];
+  <mat-card appearance="outlined" class="portal">
+    <mat-card-header>
+      <mat-card-title>{{ portal.label }}</mat-card-title>
+      <mat-card-subtitle>
+        @if (account?.lastOkAt) {
+          Last login saved {{ account!.lastOkAt | date: 'dd.MM.yyyy HH:mm' }}
+        } @else {
+          {{ portal.host }}
+        }
+      </mat-card-subtitle>
+      <span class="status" [class]="'status status-' + status(portal.value)">{{ statusLabel(portal.value) }}</span>
+    </mat-card-header>
+
+    <mat-card-content>
+      <form class="grid" [formGroup]="forms[portal.value]" (ngSubmit)="save(portal.value)" autocomplete="off">
+        <mat-form-field appearance="outline">
+          <mat-label>Username or e-mail</mat-label>
+          <input matInput formControlName="username" autocomplete="off" />
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Password</mat-label>
+          <input
+            matInput
+            type="password"
+            formControlName="password"
+            autocomplete="new-password"
+            [placeholder]="account?.hasPassword ? 'Saved; leave empty to keep it' : ''"
+          />
+          @if (account?.hasPassword) {
+            <mat-hint>Saved. Type a new one only to replace it.</mat-hint>
+          }
+        </mat-form-field>
+        <div class="actions">
+          <button mat-flat-button type="submit" [disabled]="busy() === portal.value">Save</button>
+        </div>
+      </form>
+
+      <div class="login">
+        @if (account?.status === 'ok') {
+          <p><mat-icon inline>check_circle</mat-icon> A login session is saved and will be used for applying.</p>
+        } @else if (account?.status === 'blocked') {
+          <p class="warn"><mat-icon inline>block</mat-icon> The portal showed a captcha or block page. Log in again by hand.</p>
+        } @else {
+          <p>
+            To save a login, run this in the project folder. In the browser that opens, your username is filled in;
+            type your password and log in.
+          </p>
+        }
+        <code>pnpm portal-login {{ portal.value }}</code>
+      </div>
+    </mat-card-content>
+
+    @if (account) {
+      <mat-card-actions align="end">
+        @if (account.hasSession) {
+          <button mat-button type="button" (click)="forgetSession(portal.value)"><mat-icon>logout</mat-icon> Forget login</button>
+        }
+        <button mat-button type="button" (click)="remove(portal.value)"><mat-icon>delete</mat-icon> Delete account</button>
+      </mat-card-actions>
+    }
+  </mat-card>
+}

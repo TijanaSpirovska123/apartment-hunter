@@ -48,6 +48,7 @@ pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only
 | `pnpm spike <portal> "<searchUrl>" [--debug] [--raw]` | F0.3 connector spike: prints the 20 newest listings as JSON. `--debug` saves page HTML + screenshot to `.spike/`. Exit codes: 0 ok, 1 error, 2 blocked (captcha/block page), 3 no listings |
 | `pnpm soak [--hours 24]` | F0.4 soak test: every spike URL every 5 min ± 30 s, one portal at a time; log in `apps/worker/.spike/soak-*.jsonl`. Blocked portal → paused 60 min, dropped after 3 blocks |
 | `pnpm soak --report <file>` | Summarise a soak log as a markdown table (success rate, blocks, new listings) |
+| `pnpm portal-login <portal>` | F1.5: needs `pnpm dev` running. Asks for your app e-mail + password (hidden), opens a visible browser on the portal and fills in the username saved on the Portals page; you type the password and log in by hand (captchas too), press Enter, and the portal's cookies are stored encrypted for your account. Set `AH_EMAIL` to skip the e-mail prompt, `--api=<url>` or `API_URL` for another API |
 
 ### Spike search URLs
 

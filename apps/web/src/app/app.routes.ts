@@ -38,5 +38,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/search-edit/search-edit').then((m) => m.SearchEditPage),
     title: 'Edit search · Apartment Hunter',
   },
+  {
+    path: 'portals',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/portals/portals').then((m) => m.PortalsPage),
+    title: 'Portal accounts · Apartment Hunter',
+  },
   { path: '**', redirectTo: '' },
 ];

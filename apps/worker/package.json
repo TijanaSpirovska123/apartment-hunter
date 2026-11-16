@@ -10,7 +10,8 @@
     "lint": "oxlint --type-aware src/",
     "test": "vitest run",
     "spike": "tsx src/spike.ts",
-    "soak": "tsx src/soak.ts"
+    "soak": "tsx src/soak.ts",
+    "portal-login": "tsx src/portal-login.ts"
   },
   "dependencies": {
     "@apartment-hunter/shared": "workspace:*",
