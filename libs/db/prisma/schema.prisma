@@ -274,6 +274,8 @@ model CrawlRun {
   finishedAt DateTime? @map("finished_at") @db.Timestamptz
   found      Int       @default(0)
   new        Int       @default(0)
+  /// First crawl of this search URL (or first after 24 h without one): listings stored, nobody notified. F2.3.
+  baseline   Boolean   @default(false)
   /// running | ok | empty | blocked | error
   status     String    @default("running")
   error      String?

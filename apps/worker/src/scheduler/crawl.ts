@@ -3,16 +3,23 @@ import { skipReason, type CrawlJobData, type CrawlPortal, type SearchForCrawl } 
 
 export type CrawlStatus = 'ok' | 'empty' | 'blocked' | 'error';
 
-export type CrawlOutcome = { status: 'skipped'; reason: string } | { status: CrawlStatus; found: number; new: number };
+export type CrawlOutcome =
+  | { status: 'skipped'; reason: string }
+  | { status: CrawlStatus; found: number; new: number; baseline: boolean };
 
 export interface CrawlDeps {
   findSearch(id: string): Promise<SearchForCrawl | null>;
+  /** F2.3: true when this is the first successful crawl of the URL (or the first after a long gap). */
+  isBaseline(target: { searchId: string; portal: CrawlPortal; url: string }): Promise<boolean>;
   /** Inserts a `crawl_runs` row in state `running`; returns its id. */
-  startRun(run: { portal: CrawlPortal; searchId: string; searchUrl: string }): Promise<string>;
+  startRun(run: { portal: CrawlPortal; searchId: string; searchUrl: string; baseline: boolean }): Promise<string>;
   finishRun(id: string, result: { status: CrawlStatus; found: number; new: number; error: string | null }): Promise<void>;
   search(portal: CrawlPortal, url: string): Promise<NormalizedListing[]>;
   /** Stores the listings (F2.2); returns how many were found and how many were new to the database. */
-  ingest(listings: NormalizedListing[], context: { searchId: string; crawlRunId: string }): Promise<{ found: number; new: number }>;
+  ingest(
+    listings: NormalizedListing[],
+    context: { searchId: string; crawlRunId: string; baseline: boolean },
+  ): Promise<{ found: number; new: number }>;
   log(message: string): void;
 }
 
@@ -29,12 +36,13 @@ export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<Craw
     return { status: 'skipped', reason: reason ?? 'search deleted' };
   }
 
-  const runId = await deps.startRun({ portal: job.portal, searchId: job.searchId, searchUrl: job.url });
+  const baseline = await deps.isBaseline({ searchId: job.searchId, portal: job.portal, url: job.url });
+  const runId = await deps.startRun({ portal: job.portal, searchId: job.searchId, searchUrl: job.url, baseline });
   const started = Date.now();
   let outcome: { status: CrawlStatus; found: number; new: number; error: string | null };
   try {
     const listings = await deps.search(job.portal, job.url);
-    const stored = await deps.ingest(listings, { searchId: job.searchId, crawlRunId: runId });
+    const stored = await deps.ingest(listings, { searchId: job.searchId, crawlRunId: runId, baseline });
     outcome = { status: stored.found > 0 ? 'ok' : 'empty', found: stored.found, new: stored.new, error: null };
   } catch (error) {
     outcome = isPortalBlockedError(error)
@@ -45,8 +53,10 @@ export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<Craw
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   deps.log(
-    `[crawl] ${job.portal} “${search.name}”: ${outcome.status}, ${outcome.found} listings, ${outcome.new} new (${seconds} s)` +
+    `[crawl] ${job.portal} “${search.name}”: ${outcome.status}, ${outcome.found} listings, ${outcome.new} new` +
+      (baseline && outcome.status === 'ok' ? ' (baseline: stored, nobody notified)' : '') +
+      ` (${seconds} s)` +
       (outcome.error ? ` — ${outcome.error}` : ''),
   );
-  return { status: outcome.status, found: outcome.found, new: outcome.new };
+  return { status: outcome.status, found: outcome.found, new: outcome.new, baseline };
 }

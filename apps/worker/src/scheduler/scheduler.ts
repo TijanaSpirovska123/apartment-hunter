@@ -2,6 +2,7 @@ import type { PrismaClient } from '@apartment-hunter/db';
 import { CRAWL_PORTALS } from '@apartment-hunter/shared';
 import type { PgBoss } from 'pg-boss';
 import { createConnector } from '../connectors/index.js';
+import { isBaselineCrawl } from '../ingest/baseline.js';
 import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
 import { crawlQueue, type CrawlJobData, type SearchForCrawl } from './targets.js';
@@ -46,6 +47,7 @@ export async function startScheduler(boss: PgBoss, db: PrismaClient, log: (m: st
 
   const crawlDeps: CrawlDeps = {
     findSearch: (id) => db.search.findUnique({ where: { id }, select: searchColumns }) as Promise<SearchForCrawl | null>,
+    isBaseline: (target) => isBaselineCrawl(db, target),
     async startRun(run) {
       const row = await db.crawlRun.create({ data: { ...run, status: 'running' }, select: { id: true } });
       return row.id;

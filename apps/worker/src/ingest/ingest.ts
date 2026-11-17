@@ -15,6 +15,8 @@ export interface MatchJobData {
 export interface IngestContext {
   searchId: string;
   crawlRunId: string;
+  /** Baseline crawl (F2.3): store the listings, queue no match jobs, so none of them is ever notified. */
+  baseline?: boolean;
 }
 
 export interface IngestResult {
@@ -61,7 +63,7 @@ function row(l: NormalizedListing): Prisma.Sql {
  * F2.2: stores a crawl's listings. A listing is new only when the insert on (portal, external_id) really
  * inserts it (`xmax = 0`); a listing seen before just gets `last_seen_at` refreshed. For each new row a
  * `match` job is queued in the same transaction, so a crash can never leave a new listing without its
- * match job (or a match job without its listing).
+ * match job (or a match job without its listing). A baseline crawl (F2.3) queues none.
  */
 export async function ingestListings(
   db: PrismaClient,
@@ -85,9 +87,10 @@ export async function ingestListings(
       RETURNING id, (xmax = 0) AS inserted`);
 
     const inserted = rows.filter((r) => r.inserted).map((r) => r.id);
+    if (context.baseline) return inserted;
     const jobDb = fromPrisma(tx);
     for (const listingId of inserted) {
-      const data: MatchJobData = { listingId, ...context };
+      const data: MatchJobData = { listingId, searchId: context.searchId, crawlRunId: context.crawlRunId };
       await boss.send(MATCH_QUEUE, data, { db: jobDb });
     }
     return inserted;
