@@ -205,8 +205,9 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 ### Phase 2 — New-listing trigger
 
-- [ ] **F2.1 Scheduler.** pg-boss cron: one `crawl` job per active search × portal URL at the search's `check_interval` (4 min ± 60 s, hourly ± 5 min, daily ± 30 min); max 1 concurrent job per portal.
+- [x] **F2.1 Scheduler.** pg-boss cron: one `crawl` job per active search × portal URL at the search's `check_interval` (4 min ± 60 s, hourly ± 5 min, daily ± 30 min); max 1 concurrent job per portal.
   - Pausing a search stops its jobs within one cycle.
+  - Built (`apps/worker/src/scheduler/`): pg-boss (schema `pgboss`) runs `crawl-tick` every minute; it queues each due URL of every active search on its portal's queue `crawl-<portal>` (policy `stately`, singletonKey per search × portal × URL → at most one waiting crawl per URL), `startAfter` = last crawl start + base ± jitter; never-crawled or overdue URLs start within 60 s, spread at random. One worker per portal queue, concurrency 1, no retries (the next cycle is the retry). The crawl job re-reads the search and skips it when paused, deleted, or the portal/URL was removed. Only `CRAWL_PORTALS` (ImmoScout24, Kleinanzeigen, WG-Gesucht) are crawled; Immowelt/Immonet never (e-mail fallback). Each crawl writes a `crawl_runs` row (new column `search_url`, migration `crawl_run_search_url`) with status `ok` / `empty` / `blocked` / `error` and `found`; listings are not stored yet (F2.2). Verified live 2026-11-17: 3 URLs crawled one portal at a time, next runs 3–5 min later; pausing → the 3 queued crawls were skipped, nothing new queued.
 - [ ] **F2.2 Ingest.** `INSERT … ON CONFLICT (portal, external_id) DO UPDATE SET last_seen_at = now() RETURNING id, (xmax = 0) AS inserted`; enqueue a `match` job per new row; write `crawl_runs`.
   - Same crawl twice → zero new matches the second time.
 - [ ] **F2.3 Baseline.** First crawl of a new search records existing listings without notifying.

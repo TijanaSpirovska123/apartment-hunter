@@ -23,3 +23,12 @@ describe('search', () => {
     expect(isPortalSearchUrl(portal, url)).toBe(false);
   });
 });
+
+describe('crawl portals', () => {
+  it('crawls the three live portals and never Immowelt/Immonet (e-mail fallback)', async () => {
+    const { CRAWL_PORTALS, isCrawlPortal } = await import('./search.js');
+    expect([...CRAWL_PORTALS]).toEqual(['immoscout24', 'kleinanzeigen', 'wggesucht']);
+    expect(isCrawlPortal('immowelt')).toBe(false);
+    expect(isCrawlPortal('immonet')).toBe(false);
+  });
+});

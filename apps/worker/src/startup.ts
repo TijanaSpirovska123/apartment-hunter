@@ -1,6 +1,6 @@
-import { PORTALS } from '@apartment-hunter/shared';
+import { CRAWL_PORTALS } from '@apartment-hunter/shared';
 
-/** Line logged when the worker boots. Jobs (crawl, match, apply) arrive in later features. */
+/** Line logged when the worker boots. Match and apply jobs arrive in later features. */
 export function startupMessage(): string {
-  return `worker started — idle, no jobs registered yet (portals: ${PORTALS.join(', ')})`;
+  return `worker started — crawl scheduler for ${CRAWL_PORTALS.join(', ')}`;
 }

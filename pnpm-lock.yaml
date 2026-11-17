@@ -320,6 +320,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@apartment-hunter/db':
+        specifier: workspace:*
+        version: link:../../libs/db
       '@apartment-hunter/shared':
         specifier: workspace:*
         version: link:../../libs/shared

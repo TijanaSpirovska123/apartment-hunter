@@ -1,0 +1,82 @@
+import type { PrismaClient } from '@apartment-hunter/db';
+import { CRAWL_PORTALS } from '@apartment-hunter/shared';
+import type { PgBoss } from 'pg-boss';
+import { createConnector } from '../connectors/index.js';
+import { runCrawl, type CrawlDeps } from './crawl.js';
+import { crawlQueue, type CrawlJobData, type SearchForCrawl } from './targets.js';
+import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
+
+export const TICK_QUEUE = 'crawl-tick';
+
+const searchColumns = {
+  id: true,
+  name: true,
+  active: true,
+  portals: true,
+  portalSearchUrls: true,
+  checkInterval: true,
+} as const;
+
+/**
+ * F2.1: pg-boss runs `crawl-tick` every minute, which queues each due search URL on its portal's own
+ * queue (`crawl-immoscout24`, …). Each portal queue has one worker with concurrency 1, so a portal never
+ * sees more than one request from us at a time. Queues are `stately`: one waiting crawl per URL at most.
+ */
+export async function startScheduler(boss: PgBoss, db: PrismaClient, log: (m: string) => void = console.log) {
+  const tickDeps: TickDeps = {
+    activeSearches: () => db.search.findMany({ where: { active: true }, select: searchColumns }) as Promise<SearchForCrawl[]>,
+    async lastStarts(searchIds) {
+      const rows = await db.crawlRun.groupBy({
+        by: ['searchId', 'portal', 'searchUrl'],
+        where: { searchId: { in: searchIds }, searchUrl: { not: null } },
+        _max: { startedAt: true },
+      });
+      return new Map(
+        rows
+          .filter((r) => r.searchId && r.searchUrl && r._max.startedAt)
+          .map((r) => [lastRunKey(r.searchId!, r.portal, r.searchUrl!), r._max.startedAt!]),
+      );
+    },
+    send: (queue, data, options) => boss.send(queue, data, options),
+    now: () => new Date(),
+    random: Math.random,
+    log,
+  };
+
+  const crawlDeps: CrawlDeps = {
+    findSearch: (id) => db.search.findUnique({ where: { id }, select: searchColumns }) as Promise<SearchForCrawl | null>,
+    async startRun(run) {
+      const row = await db.crawlRun.create({ data: { ...run, status: 'running' }, select: { id: true } });
+      return row.id;
+    },
+    async finishRun(id, result) {
+      await db.crawlRun.update({ where: { id }, data: { ...result, finishedAt: new Date() } });
+    },
+    search: (portal, url) => createConnector(portal).search({ searchUrl: url }),
+    log,
+  };
+
+  // No retries: a failed crawl is simply crawled again at the next interval.
+  const crawlQueueOptions = { policy: 'stately', retryLimit: 0, expireInSeconds: 180, deleteAfterSeconds: 2 * 86_400 };
+  for (const portal of CRAWL_PORTALS) await ensureQueue(boss, crawlQueue(portal), crawlQueueOptions);
+  await ensureQueue(boss, TICK_QUEUE, { policy: 'stately', retryLimit: 0, expireInSeconds: 60, deleteAfterSeconds: 3600 });
+
+  await boss.work<object>(TICK_QUEUE, { batchSize: 1, localConcurrency: 1 }, async () => {
+    await scheduleDue(tickDeps);
+  });
+  for (const portal of CRAWL_PORTALS) {
+    await boss.work<CrawlJobData>(
+      crawlQueue(portal),
+      { batchSize: 1, localConcurrency: 1, pollingIntervalSeconds: 5 },
+      async ([job]) => (job ? runCrawl(job.data, crawlDeps) : undefined),
+    );
+  }
+  await boss.schedule(TICK_QUEUE, '* * * * *');
+
+  const first = await scheduleDue(tickDeps); // don't wait up to a minute for the first cron tick
+  log(`[scheduler] started: ${first.targets} search URL(s) to crawl on ${CRAWL_PORTALS.join(', ')}`);
+}
+
+async function ensureQueue(boss: PgBoss, name: string, options: Parameters<PgBoss['createQueue']>[1]) {
+  if (!(await boss.getQueue(name))) await boss.createQueue(name, options);
+}

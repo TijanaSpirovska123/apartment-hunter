@@ -14,6 +14,7 @@
     "portal-login": "tsx src/portal-login.ts"
   },
   "dependencies": {
+    "@apartment-hunter/db": "workspace:*",
     "@apartment-hunter/shared": "workspace:*",
     "pg-boss": "^12.38.2",
     "playwright": "^1.65.0"

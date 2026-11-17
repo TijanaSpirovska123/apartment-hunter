@@ -9,7 +9,7 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 | --- | --- |
 | `apps/web` | Angular 22 + Angular Material (dark, teal `#1ca698`, 16px radius) — http://localhost:4280 |
 | `apps/api` | NestJS 12 (ESM) — http://localhost:3000/api, proxied from the web app at `/api` |
-| `apps/worker` | Node + TypeScript; Playwright and pg-boss installed, no jobs yet |
+| `apps/worker` | Node + Playwright + pg-boss: crawl scheduler (F2.1) for every active search; `[scheduler]` / `[crawl]` lines in the `pnpm dev` log |
 | `libs/shared` | `@apartment-hunter/shared` — TypeScript types used by api and worker |
 | `libs/db` | `@apartment-hunter/db` — Prisma 7 schema, migrations, seed and `createPrismaClient()` for api and worker |
 

@@ -1,0 +1,192 @@
+import { PortalBlockedError } from '@apartment-hunter/shared';
+import { runCrawl, type CrawlDeps } from './crawl.js';
+import { crawlTargets, skipReason, targetKey, type CrawlJobData, type SearchForCrawl } from './targets.js';
+import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
+import { gapSeconds, startDelaySeconds } from './timing.js';
+
+const WG1 = 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html';
+const WG2 = 'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html';
+const IS24 = 'https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99591;7.85222;20.0';
+const IW = 'https://www.immowelt.de/suche/freiburg/wohnungen/mieten';
+
+const search = (over: Partial<SearchForCrawl> = {}): SearchForCrawl => ({
+  id: 's1',
+  name: 'Freiburg',
+  active: true,
+  portals: ['wggesucht', 'immoscout24', 'immowelt', 'kleinanzeigen'],
+  portalSearchUrls: { wggesucht: [WG1, WG2, WG1], immoscout24: [IS24], immowelt: [IW] },
+  checkInterval: '4min',
+  ...over,
+});
+
+const at = (iso: string) => new Date(iso);
+
+describe('timing', () => {
+  it.each([
+    ['4min', 180, 300],
+    ['hourly', 3300, 3900],
+    ['daily', 84_600, 88_200],
+  ] as const)('%s waits between %i and %i s', (interval, min, max) => {
+    expect(gapSeconds(interval, () => 0)).toBe(min);
+    expect(gapSeconds(interval, () => 0.999_999)).toBe(max);
+    expect(gapSeconds(interval, () => 0.5)).toBe((min + max) / 2);
+  });
+
+  it('never crawls a URL more often than the shortest gap', () => {
+    for (let i = 0; i < 1000; i++) expect(gapSeconds('4min')).toBeGreaterThanOrEqual(180);
+  });
+
+  it('starts a never-crawled URL within a minute', () => {
+    expect(startDelaySeconds('4min', null, at('2026-11-17T10:00:00Z'), () => 0.5)).toBe(30);
+  });
+
+  it('waits one jittered gap after the last crawl started', () => {
+    // last 10:00:00, gap 240 s → due 10:04:00; now 10:01:00 → 180 s
+    expect(startDelaySeconds('4min', at('2026-11-17T10:00:00Z'), at('2026-11-17T10:01:00Z'), () => 0.5)).toBe(180);
+  });
+
+  it('starts an overdue URL (worker was down) within a minute, not all at once', () => {
+    const delay = startDelaySeconds('hourly', at('2026-11-17T06:00:00Z'), at('2026-11-17T10:00:00Z'), () => 0.25);
+    expect(delay).toBe(15);
+  });
+});
+
+describe('crawl targets', () => {
+  it('one target per URL of each crawled portal; Immowelt and portals without URLs are left out', () => {
+    const targets = crawlTargets([search()]);
+    expect(targets.map((t) => [t.portal, t.url])).toEqual([
+      ['wggesucht', WG1],
+      ['wggesucht', WG2],
+      ['immoscout24', IS24],
+    ]);
+    expect(new Set(targets.map((t) => t.key)).size).toBe(3);
+  });
+
+  it('skips paused searches and URLs on the wrong site', () => {
+    expect(crawlTargets([search({ active: false })])).toEqual([]);
+    expect(crawlTargets([search({ portalSearchUrls: { wggesucht: ['https://evil.example/x'] } })])).toEqual([]);
+  });
+
+  it('falls back to every 4 min for an unknown interval', () => {
+    expect(crawlTargets([search({ checkInterval: '1min' })])[0]?.interval).toBe('4min');
+  });
+
+  it('keys are stable per search, portal and URL', () => {
+    expect(targetKey('s1', 'wggesucht', WG1)).toBe(targetKey('s1', 'wggesucht', WG1));
+    expect(targetKey('s1', 'wggesucht', WG1)).not.toBe(targetKey('s2', 'wggesucht', WG1));
+  });
+});
+
+describe('skipReason (checked when a queued crawl starts)', () => {
+  const job: CrawlJobData = { searchId: 's1', portal: 'wggesucht', url: WG1 };
+  it.each([
+    ['runs for an active search', search(), null],
+    ['search deleted', null, 'search deleted'],
+    ['search paused', search({ active: false }), 'search paused'],
+    ['portal removed', search({ portals: ['immoscout24'] }), 'wggesucht removed from the search'],
+    ['URL removed', search({ portalSearchUrls: { wggesucht: [WG2] } }), 'URL removed from the search'],
+  ])('%s', (_, s, expected) => {
+    expect(skipReason(s, job)).toBe(expected);
+  });
+});
+
+describe('scheduleDue (the minute tick)', () => {
+  function deps(searches: SearchForCrawl[], last = new Map<string, Date>()) {
+    const sent: { queue: string; data: CrawlJobData; options: { singletonKey: string; startAfter: number } }[] = [];
+    const waiting = new Set<string>();
+    const d: TickDeps = {
+      activeSearches: async () => searches.filter((s) => s.active),
+      lastStarts: async () => last,
+      // Mimics the `stately` queue: a second waiting job for the same key is refused.
+      send: async (queue, data, options) => {
+        if (waiting.has(options.singletonKey)) return null;
+        waiting.add(options.singletonKey);
+        sent.push({ queue, data, options });
+        return `job-${sent.length}`;
+      },
+      now: () => at('2026-11-17T10:01:00Z'),
+      random: () => 0.5,
+      log: () => undefined,
+    };
+    return { d, sent, waiting };
+  }
+
+  it('queues each URL on its portal queue, timed from its own last crawl', async () => {
+    const last = new Map([[lastRunKey('s1', 'wggesucht', WG1), at('2026-11-17T10:00:00Z')]]);
+    const { d, sent } = deps([search()], last);
+    expect(await scheduleDue(d)).toEqual({ targets: 3, queued: 3 });
+    expect(sent.map((s) => [s.queue, s.data.url, s.options.startAfter])).toEqual([
+      ['crawl-wggesucht', WG1, 180], // crawled at 10:00 → next ≈ 10:04
+      ['crawl-wggesucht', WG2, 30], // never crawled → within the minute
+      ['crawl-immoscout24', IS24, 30],
+    ]);
+  });
+
+  it('is a no-op for URLs that already have a waiting crawl', async () => {
+    const { d } = deps([search()]);
+    await scheduleDue(d);
+    expect(await scheduleDue(d)).toEqual({ targets: 3, queued: 0 });
+  });
+
+  it('queues nothing for a paused search', async () => {
+    const { d, sent } = deps([search({ active: false })]);
+    expect(await scheduleDue(d)).toEqual({ targets: 0, queued: 0 });
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('runCrawl (one job)', () => {
+  const job: CrawlJobData = { searchId: 's1', portal: 'wggesucht', url: WG1 };
+  function deps(found: SearchForCrawl | null, result: () => Promise<unknown[]>) {
+    const runs: { started?: object; finished?: object } = {};
+    const searched: string[] = [];
+    const d: CrawlDeps = {
+      findSearch: async () => found,
+      startRun: async (run) => {
+        runs.started = run;
+        return 'run-1';
+      },
+      finishRun: async (_, r) => {
+        runs.finished = r;
+      },
+      search: async (_, url) => {
+        searched.push(url);
+        return (await result()) as never;
+      },
+      log: () => undefined,
+    };
+    return { d, runs, searched };
+  }
+
+  it('crawls and records the run', async () => {
+    const { d, runs, searched } = deps(search(), async () => [{}, {}, {}]);
+    expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 3 });
+    expect(searched).toEqual([WG1]);
+    expect(runs.started).toEqual({ portal: 'wggesucht', searchId: 's1', searchUrl: WG1 });
+    expect(runs.finished).toEqual({ status: 'ok', found: 3, error: null });
+  });
+
+  it('a search paused after the crawl was queued is not crawled (stops within one cycle)', async () => {
+    const { d, runs, searched } = deps(search({ active: false }), async () => []);
+    expect(await runCrawl(job, d)).toEqual({ status: 'skipped', reason: 'search paused' });
+    expect(searched).toEqual([]);
+    expect(runs.started).toBeUndefined();
+  });
+
+  it('records a block page as blocked, without throwing', async () => {
+    const { d, runs } = deps(search(), async () => {
+      throw new PortalBlockedError('wggesucht', 'captcha page');
+    });
+    expect(await runCrawl(job, d)).toEqual({ status: 'blocked', found: 0 });
+    expect(runs.finished).toEqual({ status: 'blocked', found: 0, error: 'captcha page' });
+  });
+
+  it('records other failures as errors, and an empty page as empty', async () => {
+    const failing = deps(search(), async () => {
+      throw new Error('net::ERR_TIMED_OUT');
+    });
+    expect(await runCrawl(job, failing.d)).toEqual({ status: 'error', found: 0 });
+    const empty = deps(search(), async () => []);
+    expect(await runCrawl(job, empty.d)).toEqual({ status: 'empty', found: 0 });
+  });
+});
