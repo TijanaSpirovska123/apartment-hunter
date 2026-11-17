@@ -7,8 +7,9 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch --clear-screen=false src/main.ts",
     "start": "node dist/main.js",
-    "lint": "oxlint --type-aware src/",
+    "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
+    "test:db": "vitest run --config ./vitest.config.db.ts",
     "spike": "tsx src/spike.ts",
     "soak": "tsx src/soak.ts",
     "portal-login": "tsx src/portal-login.ts"

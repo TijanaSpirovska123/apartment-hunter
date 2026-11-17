@@ -2,6 +2,7 @@ import type { PrismaClient } from '@apartment-hunter/db';
 import { CRAWL_PORTALS } from '@apartment-hunter/shared';
 import type { PgBoss } from 'pg-boss';
 import { createConnector } from '../connectors/index.js';
+import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
 import { crawlQueue, type CrawlJobData, type SearchForCrawl } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
@@ -53,12 +54,24 @@ export async function startScheduler(boss: PgBoss, db: PrismaClient, log: (m: st
       await db.crawlRun.update({ where: { id }, data: { ...result, finishedAt: new Date() } });
     },
     search: (portal, url) => createConnector(portal).search({ searchUrl: url }),
+    async ingest(listings, context) {
+      const result = await ingestListings(db, boss, listings, context);
+      return { found: result.found, new: result.newIds.length };
+    },
     log,
   };
+
+  // Runs still "running" from a worker that was stopped mid-crawl will never finish; close them.
+  const stale = await db.crawlRun.updateMany({
+    where: { status: 'running', startedAt: { lt: new Date(Date.now() - 5 * 60_000) } },
+    data: { status: 'error', error: 'worker stopped during the crawl', finishedAt: new Date() },
+  });
+  if (stale.count > 0) log(`[scheduler] closed ${stale.count} crawl run(s) left over from a stopped worker`);
 
   // No retries: a failed crawl is simply crawled again at the next interval.
   const crawlQueueOptions = { policy: 'stately', retryLimit: 0, expireInSeconds: 180, deleteAfterSeconds: 2 * 86_400 };
   for (const portal of CRAWL_PORTALS) await ensureQueue(boss, crawlQueue(portal), crawlQueueOptions);
+  await ensureMatchQueue(boss);
   await ensureQueue(boss, TICK_QUEUE, { policy: 'stately', retryLimit: 0, expireInSeconds: 60, deleteAfterSeconds: 3600 });
 
   await boss.work<object>(TICK_QUEUE, { batchSize: 1, localConcurrency: 1 }, async () => {

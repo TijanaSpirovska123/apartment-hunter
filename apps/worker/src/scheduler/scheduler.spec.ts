@@ -153,17 +153,18 @@ describe('runCrawl (one job)', () => {
         searched.push(url);
         return (await result()) as never;
       },
+      ingest: async (listings) => ({ found: listings.length, new: listings.length - 1 }),
       log: () => undefined,
     };
     return { d, runs, searched };
   }
 
-  it('crawls and records the run', async () => {
+  it('crawls, stores the listings and records the run with the new count', async () => {
     const { d, runs, searched } = deps(search(), async () => [{}, {}, {}]);
-    expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 3 });
+    expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 3, new: 2 });
     expect(searched).toEqual([WG1]);
     expect(runs.started).toEqual({ portal: 'wggesucht', searchId: 's1', searchUrl: WG1 });
-    expect(runs.finished).toEqual({ status: 'ok', found: 3, error: null });
+    expect(runs.finished).toEqual({ status: 'ok', found: 3, new: 2, error: null });
   });
 
   it('a search paused after the crawl was queued is not crawled (stops within one cycle)', async () => {
@@ -177,16 +178,20 @@ describe('runCrawl (one job)', () => {
     const { d, runs } = deps(search(), async () => {
       throw new PortalBlockedError('wggesucht', 'captcha page');
     });
-    expect(await runCrawl(job, d)).toEqual({ status: 'blocked', found: 0 });
-    expect(runs.finished).toEqual({ status: 'blocked', found: 0, error: 'captcha page' });
+    expect(await runCrawl(job, d)).toEqual({ status: 'blocked', found: 0, new: 0 });
+    expect(runs.finished).toEqual({ status: 'blocked', found: 0, new: 0, error: 'captcha page' });
   });
 
   it('records other failures as errors, and an empty page as empty', async () => {
     const failing = deps(search(), async () => {
       throw new Error('net::ERR_TIMED_OUT');
     });
-    expect(await runCrawl(job, failing.d)).toEqual({ status: 'error', found: 0 });
+    expect(await runCrawl(job, failing.d)).toEqual({ status: 'error', found: 0, new: 0 });
     const empty = deps(search(), async () => []);
-    expect(await runCrawl(job, empty.d)).toEqual({ status: 'empty', found: 0 });
+    expect(await runCrawl(job, { ...empty.d, ingest: async () => ({ found: 0, new: 0 }) })).toEqual({
+      status: 'empty',
+      found: 0,
+      new: 0,
+    });
   });
 });
