@@ -3,13 +3,13 @@
 Full plan and feature list: `docs/PLAN.md`. Implement ONE feature (e.g. F0.1) per task, in order. A feature is done only when its acceptance checks pass. Don't change working code outside the feature's scope.
 
 ## What this is
-A single-user (owner only, for now) app that watches German rental portals (ImmoScout24, Immowelt, Immonet, Kleinanzeigen, WG-Gesucht), matches new listings against saved searches + a free-text description, notifies via Telegram/web push/e-mail, and applies with a generated German message and the owner's PDF documents. Built and tested locally first; deployed to a VPS with Docker Compose at the end. Keep `user_id` on all tables so multi-user can come later.
+A single-user (owner only, for now) app that watches German rental portals (ImmoScout24, Immowelt, Immonet, Kleinanzeigen, WG-Gesucht), matches new listings against saved searches + a free-text description, notifies inside the app only (bell with unread count; no Telegram/web push/e-mail, owner's decision 2026-11-18), and applies with a generated German message and the owner's PDF documents. Built and tested locally first; deployed to a VPS with Docker Compose at the end. Keep `user_id` on all tables so multi-user can come later.
 
 ## Stack
 - pnpm monorepo: `apps/web` (Angular 19+, Angular Material, dark theme, teal #1ca698, 16px radius), `apps/api` (NestJS), `apps/worker` (Node + Playwright + pg-boss), `libs/shared` (types).
 - PostgreSQL 16 + Prisma. pg-boss for jobs/cron (no Redis).
 - Claude API: Haiku for match scoring, Sonnet for German application messages.
-- Telegram bot first; Web Push (VAPID) and SMTP second.
+- Notifications: in-app only (`notifications` table + bell in the Angular toolbar). E-mail-alert ingest (F2.5) dropped, so Immowelt/Immonet are not covered for now.
 
 ## Ground rules (must follow)
 - Never automate portal account creation. The owner creates accounts by hand; the app stores credentials/sessions encrypted.

@@ -8,7 +8,7 @@ The app watches the German rental portals, matches new listings against your fil
 
 - **Watch** ImmoScout24, Immowelt, Immonet, Kleinanzeigen and WG-Gesucht for new listings every few minutes, and store every listing once in Postgres.
 - **Match** each new listing against your structured filters plus the free-text description on your account, using an LLM for the free-text part.
-- **Notify** you within minutes (Telegram first, then web push and email).
+- **Notify** you within minutes, **inside the app only**: a bell with an unread count and a list you mark read/unread. No Telegram, web push or e-mail (owner's decision, 2026-11-18).
 - **Apply** with a generated, personalised German message and your PDF documents: one-tap "Apply" from the notification by default, fully automatic per portal only where it works and you turn it on.
 - **Accounts** on each portal are created by you once, by hand. The app stores your login for that portal and reuses it.
 
@@ -26,7 +26,7 @@ Reading listings works on all five portals; logging in with an account you made 
 | Immowelt / Immonet | Yes | Headless browser on the search page sorted by newest | Yes | Not recommended | Same company; often contact form only. |
 | Kleinanzeigen | Yes | Headless browser; bot detection present | Yes | Not recommended | Private landlords; messages go through their chat. |
 | WG-Gesucht | Yes | Plain HTTP or headless browser | Yes | **Yes** | Several open-source bots already log in and message landlords here. Mostly WGs and small flats. |
-| Any portal (fallback) | Yes | Parse the portal's own alert e-mails via IMAP | Not needed | — | Most robust trigger: you create a saved search on the portal, the app reads the e-mail. |
+| Any portal (fallback) | Yes | Parse the portal's own alert e-mails via IMAP | Not needed | — | Most robust trigger: you create a saved search on the portal, the app reads the e-mail. **Dropped for now** (F2.5, owner's decision 2026-11-18): Immowelt/Immonet are not covered. |
 
 Phase 0 is a spike that proves each connector from your own computer before anything else is built.
 
@@ -63,13 +63,13 @@ One language end to end — TypeScript — because the hard part is browser auto
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Frontend | Angular 19+ with Angular Material, dark theme, teal #1ca698, 16 px radius | Installable as a PWA for push notifications. |
+| Frontend | Angular 19+ with Angular Material, dark theme, teal #1ca698, 16 px radius | Notifications live in the app itself (bell). |
 | API | NestJS (TypeScript) | Angular-style modules and DI; REST + auth + file upload out of the box. |
 | Workers | Node + Playwright (Chromium), separate process/container from the API | Crawlers and the applier crash or hang sometimes; they must not take the API down. |
 | Job queue / scheduler | pg-boss on Postgres | Cron, retries, rate limits and per-portal concurrency without adding Redis. |
 | Database | PostgreSQL 16 + Prisma | One DB for users, listings, matches, applications and the queue. |
 | LLM | Claude API: Haiku for matching, Sonnet for writing the German application message | Cheap per listing; good German. |
-| Notifications | Telegram bot first; Web Push (VAPID) and SMTP e-mail second | Telegram is instant, free and has inline buttons for "Apply" / "Skip". |
+| Notifications | In-app only: `notifications` rows shown under a bell in the toolbar | Owner's decision (2026-11-18): everything about the account, searches and flats stays in the app; no Telegram, web push or e-mail. |
 | Files | Encrypted folder (or S3-compatible bucket), AES-256-GCM per file | PDFs never leave the server except into an application you approved. |
 | Deploy | Docker Compose + Caddy (automatic HTTPS) | Simple on one VPS. |
 
@@ -127,6 +127,7 @@ applications (id uuid pk, user_id fk, listing_id fk, portal_account_id fk,
   sent_at, created_at, unique(user_id, listing_id))
 
 notifications (id, user_id fk, match_id fk, channel text, sent_at, opened_at, action text)
+                                                           -- F3.3 reshapes it for the in-app bell: kind, match_id optional, read_at
 crawl_runs (id, portal, search_id, started_at, finished_at, found int, new int, status, error)
 ```
 
@@ -137,7 +138,7 @@ crawl_runs (id, portal, search_id, started_at, finished_at, found int, new int, 
 1. **Hard filters (SQL, no cost).** City/radius, min rooms, min m², max warm rent, available-from. A listing that fails is stored but never notified.
 2. **Description score (LLM).** Send the listing's title, facts and text plus the search `description` to Claude Haiku with fixed JSON output: `{score 0–100, must_haves_met[], deal_breakers_hit[], one_line_reason}`.
 3. **Decision.** `score < min_score` → skip. `score ≥ min_score` → notify. `score ≥ min_score` and `auto_apply` on and the portal supports it → queue an application, then notify that it was sent.
-4. **Notification.** Telegram message with photo, rent, m², rooms, the one-line reason and buttons **Apply**, **Open**, **Skip**. Target: under 5 minutes from the listing going live.
+4. **Notification.** An unread entry under the bell in the app with photo, rent, m², rooms, the one-line reason and buttons **Apply**, **Open**, **Skip**. Target: under 5 minutes from the listing going live.
 5. **Learn.** Store every Skip/Apply; later use them as few-shot examples in the scoring prompt.
 
 ## Applying with the PDFs
@@ -158,11 +159,11 @@ Every send records final message, documents used, confirmation screenshot, or er
 
 - `docker compose up -d` runs `caddy`, `web`, `api`, `worker`, `postgres`.
 - At least 2 vCPU and 4 GB RAM (headless Chromium).
-- Secrets only in `.env` on the server: DB password, `APP_ENCRYPTION_KEY` (32 bytes), Telegram bot token, Anthropic API key, VAPID keys, SMTP.
-- Domain + Caddy for HTTPS (web push needs it).
+- Secrets only in `.env` on the server: DB password, `APP_ENCRYPTION_KEY` (32 bytes), Anthropic API key.
+- Domain + Caddy for HTTPS (the session cookie is `secure`).
 - Nightly `pg_dump` + encrypted documents, copied off-server, 14 days.
 - Portals are stricter with VPS IPs than home connections: rerun the connector test from the VPS before enabling auto-apply.
-- `/health` page with each portal's last successful crawl; Telegram alert after 30 min of silence.
+- `/health` page with each portal's last successful crawl; an in-app alert (bell) after 30 min of silence.
 
 ## Feature list
 
@@ -213,8 +214,10 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - Built (`apps/worker/src/ingest/ingest.ts`): one batched upsert per crawl (duplicates inside a crawl removed first, `gone_at` reset on conflict), `fingerprint` from `makeFingerprint` (null when zip, m² or warm rent is missing, e.g. most WG-Gesucht cards). A `match` job `{ listingId, searchId, crawlRunId }` is queued per inserted row **in the same transaction** (pg-boss `fromPrisma(tx)`): if queuing fails, the listings roll back and stay "new". Queue `match`: 3 retries, unclaimed jobs dropped after 1 day (stale flats are not worth a notification). `crawl_runs.new` = inserted rows. The worker closes `running` runs left over from a stopped worker at start. DB tests: `pnpm --filter @apartment-hunter/worker test:db` (own throwaway database, like the API e2e tests).
 - [x] **F2.3 Baseline.** First crawl of a new search records existing listings without notifying.
   - Built (`apps/worker/src/ingest/baseline.ts`): a crawl is a baseline when the same search has no successful (`ok`/`empty`) crawl of that portal URL in the last 24 h — so per URL (a town URL added later gets its own baseline) and again after a long pause (otherwise everything posted meanwhile, and after the 5-day cleanup older flats too, would arrive at once; a laptop off overnight stays inside the 24 h). Blocked/failed crawls don't end the baseline. A baseline crawl stores its listings but queues no `match` jobs; `crawl_runs.baseline` marks it (migration `crawl_run_baseline`). The owner's existing search: its first ingest runs (2026-11-17, before F2.3) were marked baseline and their 95 queued match jobs removed.
-- [ ] **F2.4 Blocks.** On `PortalBlockedError`: pause that portal 30 min, set account status, one Telegram alert (not one per job).
-- [ ] **F2.5 E-mail-alert ingest (fallback).** IMAP poller on a dedicated mailbox; per-portal parsers feed the same ingest.
+- [x] **F2.4 Blocks.** On `PortalBlockedError`: pause that portal 30 min, set account status, one owner alert (not one per job).
+  - Built (`apps/worker/src/blocks/blocks.ts`, table `portal_pauses`, one row per blocked portal: the block is on our connection, not per user): a blocked crawl pauses the portal for 30 min and sets every saved account on it to `blocked`; the tick queues nothing for it before the pause ends, and crawls queued earlier skip themselves. One alert per **episode**: blocked again while paused or right after → pause extended, no new alert; an alert that failed to send is retried on the next block. The next successful crawl (`ok`/`empty`) ends the episode: pause removed, accounts back to `ok` (session saved) or `needs_login`. Alerts go through `OwnerNotifier`; until the in-app bell exists (F3.3) it writes an `[ALERT]` line to the worker log (owner's decision, 2026-11-17). Ordinary errors (timeouts …) are not blocks.
+- [ ] ~~**F2.5 E-mail-alert ingest (fallback).** IMAP poller on a dedicated mailbox; per-portal parsers feed the same ingest.~~
+  - **Dropped for now (owner's decision, 2026-11-18):** no e-mail in the app. Immowelt/Immonet (HTTP 403 to the crawler) are therefore not covered; the app watches ImmoScout24, Kleinanzeigen and WG-Gesucht. Can be picked up again later without other changes (it feeds the same ingest).
 - [ ] **F2.6 Cleanup (owner's decision, 2026-11-13: keep 5 days).** Nightly pg-boss job:
   - Delete `crawl_runs` older than 5 days.
   - Delete listings whose `last_seen_at` is older than 5 days (gone from the portal or no longer among the newest), together with their skipped matches.
@@ -229,9 +232,14 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - Area check by postcode (`zip` in `area_zips`), falling back to town name in `city`/`address` when the zip is missing. Not by distance: many listings have no coordinates.
 - [ ] **F3.2 LLM score.** Claude Haiku, JSON output; store in `listing_matches`; one retry, then fallback score 50.
   - 10 hand-labelled listings: your 3 favourites rank in the top 4.
-- [ ] **F3.3 Telegram bot.** Link chat via one-time code; send match with photo, facts, reason, buttons Apply / Open / Skip; presses update `notifications.action`.
-  - Under 5 min from `first_seen_at` to message, measured on 20 matches.
-- [ ] **F3.4 Web push and e-mail**, channel settings, quiet hours.
+- [ ] **F3.3 In-app notifications (bell).** Owner's decision (2026-11-18): notifications only inside the app, for every portal; no Telegram, web push or e-mail.
+  - Bell icon in the toolbar with the unread count (also in the browser tab title, e.g. "(3) Apartment Hunter"); refreshed every ~30 s while the app is open.
+  - Clicking the bell opens the list, newest first: each flat match with photo, rent, m², rooms, town, portal and the one-line reason; buttons Open (the listing on the portal), Apply, Skip; presses update `notifications.action`.
+  - Mark one as read / unread, and "mark all as read". Opening a notification marks it read.
+  - App alerts go to the bell too: a portal blocked us (F2.4, replaces the `[ALERT]` log line), a portal works again, later an application needing you (`needs_user`).
+  - Schema: `notifications` gets `kind` (`match` | `portal_blocked` | …), a title/text for alerts, optional `match_id`, `read_at`; `channel` becomes `in_app`. Always scoped to the signed-in user.
+  - Under 5 min from `first_seen_at` to the unread entry, measured on 20 matches.
+- [ ] ~~**F3.4 Web push and e-mail**, channel settings, quiet hours.~~ Dropped (owner's decision, 2026-11-18): notifications are in-app only.
 - [ ] **F3.5 Matches page.** List with score, reason, portal, status; filter by search; Apply / Skip.
 
 ### Phase 4 — Applying
