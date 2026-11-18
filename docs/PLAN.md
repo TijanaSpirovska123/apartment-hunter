@@ -218,11 +218,12 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - Built (`apps/worker/src/blocks/blocks.ts`, table `portal_pauses`, one row per blocked portal: the block is on our connection, not per user): a blocked crawl pauses the portal for 30 min and sets every saved account on it to `blocked`; the tick queues nothing for it before the pause ends, and crawls queued earlier skip themselves. One alert per **episode**: blocked again while paused or right after → pause extended, no new alert; an alert that failed to send is retried on the next block. The next successful crawl (`ok`/`empty`) ends the episode: pause removed, accounts back to `ok` (session saved) or `needs_login`. Alerts go through `OwnerNotifier`; until the in-app bell exists (F3.3) it writes an `[ALERT]` line to the worker log (owner's decision, 2026-11-17). Ordinary errors (timeouts …) are not blocks.
 - [ ] ~~**F2.5 E-mail-alert ingest (fallback).** IMAP poller on a dedicated mailbox; per-portal parsers feed the same ingest.~~
   - **Dropped for now (owner's decision, 2026-11-18):** no e-mail in the app. Immowelt/Immonet (HTTP 403 to the crawler) are therefore not covered; the app watches ImmoScout24, Kleinanzeigen and WG-Gesucht. Can be picked up again later without other changes (it feeds the same ingest).
-- [ ] **F2.6 Cleanup (owner's decision, 2026-11-13: keep 5 days).** Nightly pg-boss job:
+- [x] **F2.6 Cleanup (owner's decision, 2026-11-13: keep 5 days).** Nightly pg-boss job:
   - Delete `crawl_runs` older than 5 days.
   - Delete listings whose `last_seen_at` is older than 5 days (gone from the portal or no longer among the newest), together with their skipped matches.
   - Never delete a listing that is still being seen (it would come back as "new" and notify twice), was notified, or has an application.
   - A flat that the landlord re-posts after 5 days may be notified again; that is accepted.
+  - Built (`apps/worker/src/cleanup/cleanup.ts`): pg-boss queue `cleanup`, scheduled `30 3 * * *` Europe/Berlin, and run once at every worker start (pg-boss does not catch up on schedules missed while a laptop is off). One transaction: delete `crawl_runs` started more than 5 days ago, and listings with `last_seen_at` older than 5 days that have no application, no `notify`/`auto_apply` match and no notification on any match; their remaining (skipped) matches go by cascade. A search paused for over 5 days loses its old listings, and its next crawl is a baseline (F2.3), so nothing old is notified. Logs `[cleanup] removed N listing(s) …`. Verified 2026-11-18 on the dev worker: job ran at start, schedule stored.
 
 ### Phase 3 — Matching and notifications
 
