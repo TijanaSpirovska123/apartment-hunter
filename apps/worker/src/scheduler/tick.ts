@@ -5,6 +5,8 @@ export interface TickDeps {
   activeSearches(): Promise<SearchForCrawl[]>;
   /** Start of the latest crawl run per target, keyed by `lastRunKey(searchId, portal, url)`. */
   lastStarts(searchIds: string[]): Promise<Map<string, Date>>;
+  /** F2.4: portals paused after a block page, with the end of the pause. */
+  pausedPortals(): Promise<Map<string, Date>>;
   /** pg-boss send; resolves null when a crawl for that singletonKey is already waiting. */
   send(queue: string, data: CrawlJobData, options: { singletonKey: string; startAfter: number }): Promise<string | null>;
   now(): Date;
@@ -23,11 +25,18 @@ export async function scheduleDue(deps: TickDeps): Promise<{ targets: number; qu
   const targets = crawlTargets(await deps.activeSearches());
   if (targets.length === 0) return { targets: 0, queued: 0 };
   const last = await deps.lastStarts([...new Set(targets.map((t) => t.searchId))]);
+  const paused = await deps.pausedPortals();
   const now = deps.now();
   let queued = 0;
   for (const t of targets) {
     const lastStartedAt = last.get(lastRunKey(t.searchId, t.portal, t.url)) ?? null;
-    const startAfter = startDelaySeconds(t.interval, lastStartedAt, now, deps.random);
+    let startAfter = startDelaySeconds(t.interval, lastStartedAt, now, deps.random);
+    const pausedUntil = paused.get(t.portal);
+    if (pausedUntil) {
+      // Nothing on a paused portal before its pause ends; then spread out again.
+      const untilEnd = Math.ceil((pausedUntil.getTime() - now.getTime()) / 1000);
+      startAfter = Math.max(startAfter, untilEnd + Math.round(deps.random() * 60));
+    }
     const id = await deps.send(
       crawlQueue(t.portal),
       { searchId: t.searchId, portal: t.portal, url: t.url },

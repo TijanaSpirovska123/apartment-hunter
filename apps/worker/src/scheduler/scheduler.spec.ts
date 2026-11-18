@@ -91,12 +91,13 @@ describe('skipReason (checked when a queued crawl starts)', () => {
 });
 
 describe('scheduleDue (the minute tick)', () => {
-  function deps(searches: SearchForCrawl[], last = new Map<string, Date>()) {
+  function deps(searches: SearchForCrawl[], last = new Map<string, Date>(), paused = new Map<string, Date>()) {
     const sent: { queue: string; data: CrawlJobData; options: { singletonKey: string; startAfter: number } }[] = [];
     const waiting = new Set<string>();
     const d: TickDeps = {
       activeSearches: async () => searches.filter((s) => s.active),
       lastStarts: async () => last,
+      pausedPortals: async () => paused,
       // Mimics the `stately` queue: a second waiting job for the same key is refused.
       send: async (queue, data, options) => {
         if (waiting.has(options.singletonKey)) return null;
@@ -128,6 +129,15 @@ describe('scheduleDue (the minute tick)', () => {
     expect(await scheduleDue(d)).toEqual({ targets: 3, queued: 0 });
   });
 
+  it('a portal paused after a block page gets nothing before its pause ends (F2.4)', async () => {
+    const paused = new Map([['wggesucht', at('2026-11-17T10:31:00Z')]]); // 30 min from now
+    const { d, sent } = deps([search()], new Map(), paused);
+    await scheduleDue(d);
+    const wg = sent.filter((s) => s.queue === 'crawl-wggesucht').map((s) => s.options.startAfter);
+    expect(wg).toEqual([1830, 1830]); // 1800 s pause + random spread (0.5 × 60)
+    expect(sent.find((s) => s.queue === 'crawl-immoscout24')?.options.startAfter).toBe(30); // other portals unaffected
+  });
+
   it('queues nothing for a paused search', async () => {
     const { d, sent } = deps([search({ active: false })]);
     expect(await scheduleDue(d)).toEqual({ targets: 0, queued: 0 });
@@ -137,12 +147,20 @@ describe('scheduleDue (the minute tick)', () => {
 
 describe('runCrawl (one job)', () => {
   const job: CrawlJobData = { searchId: 's1', portal: 'wggesucht', url: WG1 };
-  function deps(found: SearchForCrawl | null, result: () => Promise<unknown[]>, baseline = false) {
+  function deps(found: SearchForCrawl | null, result: () => Promise<unknown[]>, baseline = false, pausedUntil: Date | null = null) {
     const runs: { started?: object; finished?: object; ingestedWith?: object } = {};
+    const events: string[] = [];
     const searched: string[] = [];
     const d: CrawlDeps = {
       findSearch: async () => found,
       isBaseline: async () => baseline,
+      pausedUntil: async () => pausedUntil,
+      onBlocked: async (portal, reason) => {
+        events.push(`blocked ${portal}: ${reason}`);
+      },
+      onSuccess: async (portal) => {
+        events.push(`success ${portal}`);
+      },
       startRun: async (run) => {
         runs.started = run;
         return 'run-1';
@@ -160,16 +178,27 @@ describe('runCrawl (one job)', () => {
       },
       log: () => undefined,
     };
-    return { d, runs, searched };
+    return { d, runs, searched, events };
   }
 
   it('crawls, stores the listings and records the run with the new count', async () => {
-    const { d, runs, searched } = deps(search(), async () => [{}, {}, {}]);
+    const { d, runs, searched, events } = deps(search(), async () => [{}, {}, {}]);
     expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 3, new: 2, baseline: false });
     expect(searched).toEqual([WG1]);
     expect(runs.started).toEqual({ portal: 'wggesucht', searchId: 's1', searchUrl: WG1, baseline: false });
     expect(runs.ingestedWith).toEqual({ searchId: 's1', crawlRunId: 'run-1', baseline: false });
     expect(runs.finished).toEqual({ status: 'ok', found: 3, new: 2, error: null });
+    expect(events).toEqual(['success wggesucht']); // ends any block episode
+  });
+
+  it('does not touch a portal that is paused after a block page (F2.4)', async () => {
+    const { d, runs, searched } = deps(search(), async () => [{}], false, new Date('2026-11-17T10:30:00Z'));
+    expect(await runCrawl(job, d)).toEqual({
+      status: 'skipped',
+      reason: 'portal paused after a block page until 10:30 UTC',
+    });
+    expect(searched).toEqual([]);
+    expect(runs.started).toBeUndefined();
   });
 
   it('a baseline crawl is recorded as one and stores without match jobs (F2.3)', async () => {
@@ -186,12 +215,13 @@ describe('runCrawl (one job)', () => {
     expect(runs.started).toBeUndefined();
   });
 
-  it('records a block page as blocked, without throwing', async () => {
-    const { d, runs } = deps(search(), async () => {
+  it('records a block page as blocked, without throwing, and reports the block (F2.4)', async () => {
+    const { d, runs, events } = deps(search(), async () => {
       throw new PortalBlockedError('wggesucht', 'captcha page');
     });
     expect(await runCrawl(job, d)).toEqual({ status: 'blocked', found: 0, new: 0, baseline: false });
     expect(runs.finished).toEqual({ status: 'blocked', found: 0, new: 0, error: 'captcha page' });
+    expect(events).toEqual(['blocked wggesucht: captcha page']);
   });
 
   it('records other failures as errors, and an empty page as empty', async () => {
@@ -199,6 +229,7 @@ describe('runCrawl (one job)', () => {
       throw new Error('net::ERR_TIMED_OUT');
     });
     expect(await runCrawl(job, failing.d)).toEqual({ status: 'error', found: 0, new: 0, baseline: false });
+    expect(failing.events).toEqual([]); // an ordinary error is neither a block nor a success
     const empty = deps(search(), async () => []);
     expect(await runCrawl(job, { ...empty.d, ingest: async () => ({ found: 0, new: 0 }) })).toEqual({
       status: 'empty',

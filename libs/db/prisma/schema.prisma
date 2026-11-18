@@ -288,3 +288,18 @@ model CrawlRun {
   @@index([searchId, portal, searchUrl, startedAt])
   @@map("crawl_runs")
 }
+
+/// F2.4: a portal that showed a captcha or block page. Crawling it stops until `pausedUntil`; the row is
+/// removed by the next successful crawl. Per portal, not per user: the block is on our connection.
+model PortalPause {
+  /// immoscout24 | kleinanzeigen | wggesucht ...
+  portal      String    @id
+  pausedUntil DateTime  @map("paused_until") @db.Timestamptz
+  reason      String
+  /// When this block episode started (the first blocked crawl).
+  blockedAt   DateTime  @default(now()) @map("blocked_at") @db.Timestamptz
+  /// When the owner was alerted; one alert per episode.
+  alertedAt   DateTime? @map("alerted_at") @db.Timestamptz
+
+  @@map("portal_pauses")
+}

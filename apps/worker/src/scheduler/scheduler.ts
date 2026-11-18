@@ -2,8 +2,10 @@ import type { PrismaClient } from '@apartment-hunter/db';
 import { CRAWL_PORTALS } from '@apartment-hunter/shared';
 import type { PgBoss } from 'pg-boss';
 import { createConnector } from '../connectors/index.js';
+import { markAlerted, pausedPortals, recordBlock, recordSuccess } from '../blocks/blocks.js';
 import { isBaselineCrawl } from '../ingest/baseline.js';
 import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
+import { LogOwnerNotifier, type OwnerNotifier } from '../notify/owner.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
 import { crawlQueue, type CrawlJobData, type SearchForCrawl } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
@@ -24,7 +26,12 @@ const searchColumns = {
  * queue (`crawl-immoscout24`, …). Each portal queue has one worker with concurrency 1, so a portal never
  * sees more than one request from us at a time. Queues are `stately`: one waiting crawl per URL at most.
  */
-export async function startScheduler(boss: PgBoss, db: PrismaClient, log: (m: string) => void = console.log) {
+export async function startScheduler(
+  boss: PgBoss,
+  db: PrismaClient,
+  log: (m: string) => void = console.log,
+  notifier: OwnerNotifier = new LogOwnerNotifier(),
+) {
   const tickDeps: TickDeps = {
     activeSearches: () => db.search.findMany({ where: { active: true }, select: searchColumns }) as Promise<SearchForCrawl[]>,
     async lastStarts(searchIds) {
@@ -39,6 +46,7 @@ export async function startScheduler(boss: PgBoss, db: PrismaClient, log: (m: st
           .map((r) => [lastRunKey(r.searchId!, r.portal, r.searchUrl!), r._max.startedAt!]),
       );
     },
+    pausedPortals: () => pausedPortals(db),
     send: (queue, data, options) => boss.send(queue, data, options),
     now: () => new Date(),
     random: Math.random,
@@ -48,6 +56,22 @@ export async function startScheduler(boss: PgBoss, db: PrismaClient, log: (m: st
   const crawlDeps: CrawlDeps = {
     findSearch: (id) => db.search.findUnique({ where: { id }, select: searchColumns }) as Promise<SearchForCrawl | null>,
     isBaseline: (target) => isBaselineCrawl(db, target),
+    pausedUntil: async (portal) => (await pausedPortals(db)).get(portal) ?? null,
+    async onBlocked(portal, reason) {
+      const { pausedUntil, alert } = await recordBlock(db, portal, reason);
+      const until = pausedUntil.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
+      log(`[blocks] ${portal} paused until ${until} after a block page: ${reason}`);
+      if (!alert) return;
+      await notifier.alert(
+        `${portal} showed a captcha or block page (${reason}). Crawling it is paused until ${until}; ` +
+          'saved accounts are marked blocked. Nothing is retried before then. If it keeps happening, check the ' +
+          'portal by hand in a browser.',
+      );
+      await markAlerted(db, portal);
+    },
+    async onSuccess(portal) {
+      if (await recordSuccess(db, portal)) log(`[blocks] ${portal} works again; pause lifted`);
+    },
     async startRun(run) {
       const row = await db.crawlRun.create({ data: { ...run, status: 'running' }, select: { id: true } });
       return row.id;

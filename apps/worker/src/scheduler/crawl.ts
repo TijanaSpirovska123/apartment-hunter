@@ -9,6 +9,12 @@ export type CrawlOutcome =
 
 export interface CrawlDeps {
   findSearch(id: string): Promise<SearchForCrawl | null>;
+  /** F2.4: end of the portal's pause after a block page, or null when it is not paused. */
+  pausedUntil(portal: CrawlPortal): Promise<Date | null>;
+  /** F2.4: pause the portal, mark its accounts blocked, alert the owner once per episode. */
+  onBlocked(portal: CrawlPortal, reason: string): Promise<void>;
+  /** F2.4: a successful crawl ends a block episode. */
+  onSuccess(portal: CrawlPortal): Promise<void>;
   /** F2.3: true when this is the first successful crawl of the URL (or the first after a long gap). */
   isBaseline(target: { searchId: string; portal: CrawlPortal; url: string }): Promise<boolean>;
   /** Inserts a `crawl_runs` row in state `running`; returns its id. */
@@ -35,6 +41,12 @@ export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<Craw
     deps.log(`[crawl] ${job.portal} skipped: ${reason}`);
     return { status: 'skipped', reason: reason ?? 'search deleted' };
   }
+  const pausedUntil = await deps.pausedUntil(job.portal);
+  if (pausedUntil) {
+    const why = `portal paused after a block page until ${pausedUntil.toISOString().slice(11, 16)} UTC`;
+    deps.log(`[crawl] ${job.portal} skipped: ${why}`);
+    return { status: 'skipped', reason: why };
+  }
 
   const baseline = await deps.isBaseline({ searchId: job.searchId, portal: job.portal, url: job.url });
   const runId = await deps.startRun({ portal: job.portal, searchId: job.searchId, searchUrl: job.url, baseline });
@@ -50,6 +62,8 @@ export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<Craw
       : { status: 'error', found: 0, new: 0, error: ((error as Error).message ?? String(error)).slice(0, 500) };
   }
   await deps.finishRun(runId, outcome);
+  if (outcome.status === 'blocked') await deps.onBlocked(job.portal, outcome.error ?? 'block page');
+  else if (outcome.status === 'ok' || outcome.status === 'empty') await deps.onSuccess(job.portal);
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   deps.log(
