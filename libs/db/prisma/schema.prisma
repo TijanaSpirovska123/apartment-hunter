@@ -187,6 +187,8 @@ model Listing {
   raw          Json?
   /// Normalised street + zip + m² + warm rent: the same flat on two portals.
   fingerprint  String?
+  /// Never notified for any search: swap | short_term | wanted (flagged at ingest, F3.1). Null = a normal offer.
+  exclusion    String?
   firstSeenAt  DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz
   lastSeenAt   DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
   goneAt       DateTime? @map("gone_at") @db.Timestamptz

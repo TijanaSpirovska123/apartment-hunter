@@ -2,6 +2,7 @@ import { createPrismaClient } from '@apartment-hunter/db';
 import { PgBoss } from 'pg-boss';
 import { startCleanup } from './cleanup/cleanup.js';
 import { loadRootEnv } from './env.js';
+import { startMatcher } from './matching/matcher.js';
 import { startScheduler } from './scheduler/scheduler.js';
 import { startupMessage } from './startup.js';
 
@@ -15,6 +16,7 @@ boss.on('error', (error) => console.error('[worker] pg-boss error:', error.messa
 
 await boss.start();
 await startScheduler(boss, db);
+await startMatcher(boss, db);
 await startCleanup(boss, db);
 
 let stopping = false;
