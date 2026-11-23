@@ -27,6 +27,29 @@ h3 {
   list-style: none;
 }
 
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--mat-sys-surface-container-highest);
+  font: var(--mat-sys-body-medium);
+
+  mat-icon {
+    flex: none;
+  }
+
+  &.ok mat-icon {
+    color: var(--app-primary);
+  }
+
+  &.warn mat-icon {
+    color: var(--mat-sys-error);
+  }
+}
+
 .info {
   color: var(--mat-sys-on-surface-variant);
   font: var(--mat-sys-body-small);

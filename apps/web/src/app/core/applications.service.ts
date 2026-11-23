@@ -17,8 +17,19 @@ export interface Application {
   message: string;
   documentIds: string[];
   createdAt: string;
+  queuedAt: string | null;
   sentAt: string | null;
   error: string | null;
+  /** Why Send is not possible right now (no sender for the portal yet, not logged in), or null. */
+  sendBlockedReason: string | null;
+}
+
+/** The kill switch (F4.2). */
+export interface SendingSettings {
+  paused: boolean;
+  maxPerHour: number;
+  /** Portals the app can send on so far. */
+  portals: string[];
 }
 
 /** F4.1: application drafts; the message comes from the German template (no AI needed). */
@@ -38,6 +49,24 @@ export class ApplicationsService {
   /** The template again from the current profile, naming these documents. */
   regenerate(id: string, documentIds: string[]): Promise<Application> {
     return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/regenerate`, { documentIds }));
+  }
+
+  /** F4.2: saves the final text and documents and queues it; the worker sends it within about a minute. */
+  send(id: string, message: string, documentIds: string[]): Promise<Application> {
+    return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/send`, { message, documentIds }));
+  }
+
+  /** Back to draft while it is still waiting in the queue. */
+  cancel(id: string): Promise<Application> {
+    return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/cancel`, {}));
+  }
+
+  sending(): Promise<SendingSettings> {
+    return firstValueFrom(this.http.get<SendingSettings>('/api/sending'));
+  }
+
+  setPaused(paused: boolean): Promise<SendingSettings> {
+    return firstValueFrom(this.http.put<SendingSettings>('/api/sending', { paused }));
   }
 
   discard(id: string): Promise<void> {

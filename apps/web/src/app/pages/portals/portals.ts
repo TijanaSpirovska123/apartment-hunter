@@ -7,7 +7,9 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { ApplicationsService, type SendingSettings } from '../../core/applications.service';
 import {
   PortalAccountsService,
   type PortalAccount,
@@ -36,6 +38,7 @@ const STATUS_LABELS: Record<PortalAccountStatus | 'none', string> = {
     MatIconModule,
     MatInputModule,
     MatProgressBarModule,
+    MatSlideToggleModule,
   ],
   templateUrl: './portals.html',
   styleUrl: './portals.scss',
@@ -44,11 +47,14 @@ export class PortalsPage implements OnInit {
   private readonly api = inject(PortalAccountsService);
   private readonly snack = inject(MatSnackBar);
   private readonly fb = inject(NonNullableFormBuilder);
+  private readonly applications = inject(ApplicationsService);
 
   protected readonly portals = PORTAL_OPTIONS;
   protected readonly accounts = signal<Partial<Record<Portal, PortalAccount>>>({});
   protected readonly loading = signal(true);
   protected readonly busy = signal<Portal | null>(null);
+  /** F4.2: the kill switch for sending applications. */
+  protected readonly sending = signal<SendingSettings | null>(null);
 
   protected readonly forms = Object.fromEntries(
     PORTAL_OPTIONS.map((p) => [
@@ -61,12 +67,24 @@ export class PortalsPage implements OnInit {
   ) as Record<Portal, AccountForm>;
 
   async ngOnInit(): Promise<void> {
+    this.applications.sending().then((s) => this.sending.set(s), () => undefined);
     try {
       for (const account of await this.api.list()) this.set(account);
     } catch {
       this.toast('Could not load the portal accounts.');
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  /** Switches sending applications on or off for the whole app. */
+  async setSendingOn(on: boolean): Promise<void> {
+    try {
+      this.sending.set(await this.applications.setPaused(!on));
+      this.toast(on ? 'Sending applications is on.' : 'Sending is paused: queued applications wait until you switch it on.');
+    } catch {
+      this.sending.update((s) => (s ? { ...s } : s)); // puts the toggle back
+      this.toast('Could not change it.');
     }
   }
 

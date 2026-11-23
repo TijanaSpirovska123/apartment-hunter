@@ -17,13 +17,17 @@ const draft: Application = {
   message: 'Sehr geehrte Damen und Herren,\n\nmit großem Interesse …',
   documentIds: ['d1'],
   createdAt: '2026-11-23T10:00:00Z',
+  queuedAt: null,
   sentAt: null,
   error: null,
+  sendBlockedReason: null,
 };
 const documents = [
   { id: 'd1', kind: 'schufa', filename: 'schufa.pdf', sizeBytes: 1, createdAt: '2026-11-20T10:00:00Z' },
   { id: 'd2', kind: 'income', filename: 'gehalt.pdf', sizeBytes: 1, createdAt: '2026-11-20T10:00:00Z' },
 ];
+
+const sending = { paused: false, maxPerHour: 10, portals: ['wggesucht'] };
 
 describe('ApplyDialog', () => {
   let http: HttpTestingController;
@@ -46,6 +50,8 @@ describe('ApplyDialog', () => {
   });
 
   const settle = () => new Promise((resolve) => setTimeout(resolve));
+  const sendButton = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim().endsWith('Send')) as HTMLButtonElement;
 
   async function render(application = draft) {
     const fixture = TestBed.createComponent(ApplyDialog);
@@ -54,6 +60,7 @@ describe('ApplyDialog', () => {
     expect(req.request.body).toEqual({ listingId: 'l1' });
     req.flush(application);
     http.expectOne('/api/documents').flush(documents);
+    http.expectOne('/api/sending').flush(sending);
     await settle();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -67,7 +74,34 @@ describe('ApplyDialog', () => {
     const boxes = Array.from(el.querySelectorAll('mat-checkbox input')) as HTMLInputElement[];
     expect(boxes.map((b) => b.checked)).toEqual([true, false]);
     expect(el.textContent).toContain('SCHUFA · schufa.pdf');
-    expect((Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Send')) as HTMLButtonElement).disabled).toBe(true);
+    expect(sendButton(el).disabled).toBe(false);
+  });
+
+  it('Send is disabled with the reason when the portal has no sender yet or no login', async () => {
+    const { el } = await render({ ...draft, sendBlockedReason: 'Sending on wggesucht is not supported yet.' });
+    expect(sendButton(el).disabled).toBe(true);
+    expect(el.querySelector('.state')?.textContent).toContain('not supported yet');
+  });
+
+  it('Send queues the edited message and documents and closes', async () => {
+    const { dialog } = await render();
+    (dialog as unknown as { toggle(id: string, on: boolean): void }).toggle('d2', true);
+    const done = dialog.send();
+    const req = http.expectOne('/api/applications/a1/send');
+    expect(req.request.body).toEqual({ message: draft.message, documentIds: ['d1', 'd2'] });
+    req.flush({ ...draft, status: 'queued', queuedAt: '2026-11-23T10:05:00Z' });
+    await done;
+    expect(closed[0]).toMatchObject({ status: 'queued' });
+  });
+
+  it('a queued application can be taken back to draft', async () => {
+    const { dialog, el, fixture } = await render({ ...draft, status: 'queued', queuedAt: '2026-11-23T10:05:00Z' });
+    expect(el.querySelector('.state')?.textContent).toContain('sends it within about a minute');
+    const done = dialog.cancel();
+    http.expectOne('/api/applications/a1/cancel').flush({ ...draft });
+    await done;
+    fixture.detectChanges();
+    expect(sendButton(el).disabled).toBe(false);
   });
 
   it('saves the edited message and the ticked documents, then closes with the draft', async () => {
@@ -111,8 +145,8 @@ describe('ApplyDialog', () => {
   });
 
   it('a sent application is read-only', async () => {
-    const { el } = await render({ ...draft, status: 'sent' });
-    expect(el.textContent).toContain('can no longer be changed');
+    const { el } = await render({ ...draft, status: 'sent', sentAt: '2026-11-23T10:06:00Z' });
+    expect(el.querySelector('.state')?.textContent).toContain('Sent on');
     expect((el.querySelector('textarea') as HTMLTextAreaElement).readOnly).toBe(true);
     expect(el.textContent).not.toContain('Save draft');
   });

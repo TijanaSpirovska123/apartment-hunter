@@ -9,7 +9,7 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 | --- | --- |
 | `apps/web` | Angular 22 + Angular Material (dark, teal `#1ca698`, 16px radius) — http://localhost:4280 |
 | `apps/api` | NestJS 12 (ESM) — http://localhost:3000/api, proxied from the web app at `/api` |
-| `apps/worker` | Node + Playwright + pg-boss: crawl scheduler (F2.1) for every active search, stores listings and queues a `match` job per new one (F2.2), pauses a blocked portal for 30 min (F2.4), checks each new listing against every active search's hard filters and skips swap offers, short-term lets and wanted ads (F3.1), marks the rest "notify", scored by Claude Haiku against the search's wishes only when `ANTHROPIC_API_KEY` is set (F3.2, optional), puts each notified flat and each portal alert in the in-app bell (F3.3), nightly cleanup of data older than 5 days (F2.6); `[scheduler]` / `[crawl]` / `[match]` / `[score]` / `[notify]` / `[blocks]` / `[ALERT]` / `[cleanup]` lines in the `pnpm dev` log |
+| `apps/worker` | Node + Playwright + pg-boss: crawl scheduler (F2.1) for every active search, stores listings and queues a `match` job per new one (F2.2), pauses a blocked portal for 30 min (F2.4), checks each new listing against every active search's hard filters and skips swap offers, short-term lets and wanted ads (F3.1), marks the rest "notify", scored by Claude Haiku against the search's wishes only when `ANTHROPIC_API_KEY` is set (F3.2, optional), puts each notified flat and each portal alert in the in-app bell (F3.3), sends queued applications (F4.2: max 10/hour, one at a time per portal, kill switch on the Portals page), nightly cleanup of data older than 5 days (F2.6); `[scheduler]` / `[crawl]` / `[match]` / `[score]` / `[notify]` / `[apply]` / `[blocks]` / `[ALERT]` / `[cleanup]` lines in the `pnpm dev` log |
 | `libs/shared` | `@apartment-hunter/shared` — TypeScript types used by api and worker |
 | `libs/db` | `@apartment-hunter/db` — Prisma 7 schema, migrations, seed and `createPrismaClient()` for api and worker |
 
@@ -43,7 +43,7 @@ pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only
 | `pnpm db:migrate` | Apply pending migrations (`prisma migrate deploy`) |
 | `pnpm db:migrate:dev --name <change>` | After editing `libs/db/prisma/schema.prisma`: create and apply a new migration |
 | `pnpm db:seed` | Create the demo user (idempotent) |
-| `pnpm --filter @apartment-hunter/worker test:db` | Worker database tests (ingest, baseline, blocks, cleanup, matcher, scoring, notifications; needs `pnpm db:up`), on a per-run `apartment_hunter_test_<time>` database dropped afterwards |
+| `pnpm --filter @apartment-hunter/worker test:db` | Worker database tests (ingest, baseline, blocks, cleanup, matcher, scoring, notifications, applier; needs `pnpm db:up`), on a per-run `apartment_hunter_test_<time>` database dropped afterwards |
 | `pnpm --filter @apartment-hunter/api test:e2e` | API end-to-end tests (needs `pnpm db:up`); each run creates its own `apartment_hunter_test_<time>` database and drops it afterwards |
 | `pnpm db:generate` | Regenerate the Prisma client (the root `dev`, `lint` and `test` do this) |
 | `pnpm spike <portal> "<searchUrl>" [--debug] [--raw]` | F0.3 connector spike: prints the 20 newest listings as JSON. `--debug` saves page HTML + screenshot to `.spike/`. Exit codes: 0 ok, 1 error, 2 blocked (captcha/block page), 3 no listings |

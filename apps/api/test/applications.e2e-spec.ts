@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { APPLY_PORTALS, type Portal } from '@apartment-hunter/shared';
 import { AppModule } from '../src/app.module.js';
 import { hashSessionToken, newSessionToken, SESSION_COOKIE } from '../src/auth/session-token.js';
 import { configureApp } from '../src/configure-app.js';
@@ -16,6 +17,7 @@ describe('applications (e2e)', () => {
   let listingId: string;
   let unmatchedId: string;
   let docs: Record<string, string>;
+  let userId: string;
   const http = () => request(app.getHttpServer());
 
   async function signedInUser(email: string): Promise<{ id: string; cookie: string }> {
@@ -35,6 +37,7 @@ describe('applications (e2e)', () => {
     db = app.get(PrismaService).db;
     const me = await signedInUser('apply@example.com');
     cookie = me.cookie;
+    userId = me.id;
     otherCookie = (await signedInUser('apply-other@example.com')).cookie;
 
     const profile = await db.applicantProfile.create({
@@ -127,5 +130,56 @@ describe('applications (e2e)', () => {
       .set('Cookie', cookie)
       .send({ message: 'Hallo', documentIds: ['00000000-0000-4000-8000-000000000000'] })
       .expect(422);
+  });
+
+  describe('sending (F4.2)', () => {
+    const supported = APPLY_PORTALS as Portal[];
+    afterEach(() => {
+      supported.length = 0; // no portal has a sender before F4.3
+    });
+
+    it('Send is refused with a clear reason while the portal has no sender yet', async () => {
+      const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+      expect(draft.sendBlockedReason).toContain('Sending on wggesucht is not supported yet');
+      const res = await http().post(`/api/applications/${draft.id}/send`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(422);
+      expect(res.body.message).toContain('not supported yet');
+    });
+
+    it('needs a saved login session on the portal, then queues it; cancel takes it back to draft', async () => {
+      supported.push('wggesucht');
+      const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+      expect(draft.sendBlockedReason).toContain('pnpm portal-login wggesucht');
+      await http().post(`/api/applications/${draft.id}/send`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(422);
+
+      await db.portalAccount.create({ data: { userId, portal: 'wggesucht', sessionStateEnc: new Uint8Array([1]) } });
+      const sent = await http()
+        .post(`/api/applications/${draft.id}/send`)
+        .set('Cookie', cookie)
+        .send({ message: 'Hallo, ich hätte Interesse.', documentIds: [docs.schufa] })
+        .expect(200);
+      expect(sent.body).toMatchObject({ status: 'queued', message: 'Hallo, ich hätte Interesse.', documentIds: [docs.schufa], sendBlockedReason: null });
+      expect(sent.body.queuedAt).not.toBeNull();
+      await http().put(`/api/applications/${draft.id}`).set('Cookie', cookie).send({ message: 'x', documentIds: [] }).expect(409);
+      await http().post(`/api/applications/${draft.id}/cancel`).set('Cookie', otherCookie).expect(404);
+
+      const back = await http().post(`/api/applications/${draft.id}/cancel`).set('Cookie', cookie).expect(200);
+      expect(back.body).toMatchObject({ status: 'draft', queuedAt: null });
+      await http().post(`/api/applications/${draft.id}/cancel`).set('Cookie', cookie).expect(409);
+
+      // Once the worker has started sending, it can no longer be cancelled.
+      await db.application.update({ where: { id: draft.id }, data: { status: 'sending' } });
+      await http().post(`/api/applications/${draft.id}/cancel`).set('Cookie', cookie).expect(409);
+      await db.application.update({ where: { id: draft.id }, data: { status: 'draft' } });
+    });
+
+    it('the kill switch can be read and switched', async () => {
+      await http().get('/api/sending').expect(401);
+      expect((await http().get('/api/sending').set('Cookie', cookie).expect(200)).body).toEqual({ paused: false, maxPerHour: 10, portals: [] });
+      const paused = await http().put('/api/sending').set('Cookie', cookie).send({ paused: true }).expect(200);
+      expect(paused.body.paused).toBe(true);
+      expect((await db.setting.findUniqueOrThrow({ where: { key: 'applying_paused' } })).value).toBe(true);
+      await http().put('/api/sending').set('Cookie', cookie).send({ paused: false }).expect(200);
+      await http().put('/api/sending').set('Cookie', cookie).send({ paused: 'no' }).expect(400);
+    });
   });
 });

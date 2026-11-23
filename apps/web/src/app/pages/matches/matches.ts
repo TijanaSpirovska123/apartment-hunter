@@ -126,7 +126,8 @@ export class MatchesPage implements OnInit {
       return;
     }
     if (m.notificationId && m.status !== 'draft') await this.bell.act(m.notificationId, 'apply').catch(() => undefined);
-    this.matches.update((list) => list.map((x) => (x.listingId === m.listingId ? { ...x, status: 'draft' } : x)));
+    const status: MatchStatus = result.status === 'draft' ? 'draft' : 'applied';
+    this.matches.update((list) => list.map((x) => (x.listingId === m.listingId ? { ...x, status } : x)));
   }
 
   /** Opens the flat on the portal and records it (also marks its bell entry read). */

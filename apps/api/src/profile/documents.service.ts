@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Injectable, NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { uploadsDir } from '@apartment-hunter/db';
 import { decryptFile, encryptFile, loadEncryptionKey } from '../crypto/file-crypto.js';
 import { PrismaService } from '../prisma.service.js';
-import { findRepoRoot } from '../repo-root.js';
 import { ProfileService } from './profile.service.js';
 
 export const DOCUMENT_KINDS = ['schufa', 'income', 'id', 'self_disclosure', 'cv', 'other'] as const;
@@ -87,10 +87,6 @@ export class DocumentsService {
     if (!doc) throw new NotFoundException('Document not found');
     return doc;
   }
-}
-
-function uploadsDir(): string {
-  return process.env.UPLOADS_DIR ?? resolve(findRepoRoot() ?? process.cwd(), 'uploads');
 }
 
 /** Keeps the name readable but harmless: no folders, no control characters, ends in .pdf. */

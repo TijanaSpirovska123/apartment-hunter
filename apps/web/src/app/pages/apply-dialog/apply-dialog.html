@@ -6,8 +6,33 @@
   }
 
   @if (application(); as app) {
-    @if (!isDraft()) {
-      <p class="info">This application is <strong>{{ app.status }}</strong> and can no longer be changed.</p>
+    @switch (app.status) {
+      @case ('queued') {
+        <p class="state">
+          <mat-icon>schedule</mat-icon>
+          @if (sending()?.paused) {
+            Queued, but sending is <strong>paused</strong> (Portals page). It is sent once you switch sending back on.
+          } @else {
+            Queued: the app sends it within about a minute (at most {{ sending()?.maxPerHour ?? 10 }} per hour).
+          }
+        </p>
+      }
+      @case ('sending') {
+        <p class="state"><mat-icon>send</mat-icon> Being sent right now.</p>
+      }
+      @case ('sent') {
+        <p class="state ok"><mat-icon>check_circle</mat-icon> Sent on {{ app.sentAt | date: 'd MMM, HH:mm' }}.</p>
+      }
+      @case ('needs_user') {
+        <p class="state warn"><mat-icon>front_hand</mat-icon> Needs you: {{ app.error }}</p>
+      }
+      @case ('failed') {
+        <p class="state warn"><mat-icon>error</mat-icon> Failed: {{ app.error }}</p>
+      }
+    }
+
+    @if (isDraft() && app.sendBlockedReason) {
+      <p class="state"><mat-icon>info</mat-icon> {{ app.sendBlockedReason }}</p>
     }
 
     <mat-form-field appearance="outline" class="message">
@@ -57,13 +82,25 @@
   }
   <span class="spacer"></span>
   <button mat-button type="button" mat-dialog-close>Close</button>
+  @if (application()?.status === 'queued') {
+    <button mat-stroked-button type="button" (click)="cancel()" [disabled]="busy()">
+      <mat-icon>undo</mat-icon>
+      Cancel sending
+    </button>
+  }
   @if (isDraft()) {
     <button mat-stroked-button type="button" (click)="save()" [disabled]="busy() || tooLong() || empty()">
       <mat-icon>save</mat-icon>
       Save draft
     </button>
-    <span matTooltip="Sending from the app comes in the next steps (F4.2/F4.3)">
-      <button mat-flat-button type="button" disabled>
+    <span [matTooltip]="application()?.sendBlockedReason ?? ''">
+      <button
+        mat-flat-button
+        type="button"
+        class="send"
+        (click)="send()"
+        [disabled]="busy() || tooLong() || empty() || !!application()?.sendBlockedReason"
+      >
         <mat-icon>send</mat-icon>
         Send
       </button>

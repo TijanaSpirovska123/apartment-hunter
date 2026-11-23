@@ -10,6 +10,26 @@
   </p>
 </header>
 
+@if (sending(); as s) {
+  <mat-card appearance="outlined" class="sending" [class.paused]="s.paused">
+    <mat-card-content>
+      <mat-slide-toggle [checked]="!s.paused" (change)="setSendingOn($event.checked)">
+        <strong>Sending applications {{ s.paused ? 'paused' : 'on' }}</strong>
+      </mat-slide-toggle>
+      <p class="muted">
+        @if (s.paused) {
+          Nothing is sent while this is off; applications you send wait in the queue.
+        } @else {
+          Applications you send go out one at a time per portal, at most {{ s.maxPerHour }} per hour.
+        }
+        @if (s.portals.length === 0) {
+          No portal can be sent on from the app yet; WG-Gesucht comes next.
+        }
+      </p>
+    </mat-card-content>
+  </mat-card>
+}
+
 @for (portal of portals; track portal.value) {
   @let account = accounts()[portal.value];
   <mat-card appearance="outlined" class="portal">

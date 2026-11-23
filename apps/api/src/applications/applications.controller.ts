@@ -48,6 +48,24 @@ export class ApplicationsController {
     return this.applications.regenerate(user.id, id, body.documentIds);
   }
 
+  /** F4.2: saves the final message and documents and queues it; the worker sends it. */
+  @Post(':id/send')
+  @HttpCode(200)
+  send(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: updateSchema }) body: z.output<typeof updateSchema>,
+  ): Promise<ApplicationDto> {
+    return this.applications.send(user.id, id, body.message, body.documentIds);
+  }
+
+  /** Back to draft while it is still waiting in the queue. */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<ApplicationDto> {
+    return this.applications.cancel(user.id, id);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   discard(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {

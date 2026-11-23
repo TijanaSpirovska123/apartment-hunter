@@ -101,3 +101,15 @@
     padding-bottom: 8px;
   }
 }
+
+.sending {
+  margin-bottom: 16px;
+
+  &.paused {
+    border-color: var(--mat-sys-error);
+  }
+
+  p {
+    margin: 8px 0 0;
+  }
+}

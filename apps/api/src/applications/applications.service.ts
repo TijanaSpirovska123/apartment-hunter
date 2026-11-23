@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { writeApplicationMessage } from '@apartment-hunter/shared';
+import { canApplyOn, writeApplicationMessage } from '@apartment-hunter/shared';
 import { PrismaService } from '../prisma.service.js';
 import { ProfileService } from '../profile/profile.service.js';
 
@@ -17,8 +17,11 @@ export interface ApplicationDto {
   message: string;
   documentIds: string[];
   createdAt: string;
+  queuedAt: string | null;
   sentAt: string | null;
   error: string | null;
+  /** Why Send is not possible right now (portal without a sender yet, not logged in), or null. F4.2. */
+  sendBlockedReason: string | null;
 }
 
 const findRow = (prisma: PrismaService, userId: string, id: string) =>
@@ -30,7 +33,8 @@ type Row = NonNullable<Awaited<ReturnType<typeof findRow>>>;
 
 /**
  * F4.1: application drafts. The message is written from the profile with the German template (no AI
- * needed); the owner edits it and picks the documents before sending (sending comes with F4.2/F4.3).
+ * needed); the owner edits it and picks the documents. F4.2: Send queues it; the worker sends it
+ * (max 10 per hour, one at a time per portal, kill switch).
  * One application per user and flat (`unique(user_id, listing_id)`). Scoped to the signed-in user.
  */
 @Injectable()
@@ -43,7 +47,7 @@ export class ApplicationsService {
   /** Returns the flat's application, creating a draft (template message, all documents) if there is none. */
   async draft(userId: string, listingId: string): Promise<ApplicationDto> {
     const existing = await this.prisma.db.application.findUnique({ where: { userId_listingId: { userId, listingId } } });
-    if (existing) return toDto(await this.find(userId, existing.id));
+    if (existing) return this.dto(await this.find(userId, existing.id));
 
     const listing = await this.visibleListing(userId, listingId);
     const documents = await this.documents(userId);
@@ -61,11 +65,11 @@ export class ApplicationsService {
         documentIds: documents.filter((d) => d.kind !== 'other').map((d) => d.id),
       },
     });
-    return toDto(await this.find(userId, row.id));
+    return this.dto(await this.find(userId, row.id));
   }
 
   async get(userId: string, id: string): Promise<ApplicationDto> {
-    return toDto(await this.find(userId, id));
+    return this.dto(await this.find(userId, id));
   }
 
   /** Saves the edited message and the chosen documents; only while it is a draft. */
@@ -75,7 +79,7 @@ export class ApplicationsService {
     const own = await this.documents(userId);
     if (documentIds.some((d) => !own.some((o) => o.id === d))) throw new UnprocessableEntityException('Unknown document');
     await this.prisma.db.application.update({ where: { id }, data: { message, documentIds: [...new Set(documentIds)] } });
-    return toDto(await this.find(userId, id));
+    return this.dto(await this.find(userId, id));
   }
 
   /** The template again, from the current profile and the chosen documents (discards edits). */
@@ -88,7 +92,36 @@ export class ApplicationsService {
     const kinds = own.filter((d) => chosen.includes(d.id)).map((d) => d.kind);
     const message = await this.template(userId, row.listing, kinds);
     await this.prisma.db.application.update({ where: { id }, data: { message, documentIds: chosen } });
-    return toDto(await this.find(userId, id));
+    return this.dto(await this.find(userId, id));
+  }
+
+  /**
+   * F4.2: saves the final message and documents and queues the application; the worker sends it within
+   * about a minute (later when the hourly limit is reached or sending is paused).
+   */
+  async send(userId: string, id: string, message: string, documentIds: string[]): Promise<ApplicationDto> {
+    const row = await this.find(userId, id);
+    this.assertDraft(row);
+    const blocked = await this.sendBlockedReason(userId, row.listing.portal);
+    if (blocked) throw new UnprocessableEntityException(blocked);
+    await this.update(userId, id, message, documentIds);
+    const { count } = await this.prisma.db.application.updateMany({
+      where: { id, status: 'draft' },
+      data: { status: 'queued', queuedAt: new Date(), error: null },
+    });
+    if (count === 0) throw new ConflictException('Only a draft can be sent');
+    return this.dto(await this.find(userId, id));
+  }
+
+  /** Takes a queued application back to draft, as long as the worker has not started sending it. */
+  async cancel(userId: string, id: string): Promise<ApplicationDto> {
+    await this.find(userId, id);
+    const { count } = await this.prisma.db.application.updateMany({
+      where: { id, userId, status: 'queued' },
+      data: { status: 'draft', queuedAt: null },
+    });
+    if (count === 0) throw new ConflictException('Only a queued application can be cancelled');
+    return this.dto(await this.find(userId, id));
   }
 
   /** Throws a draft away; sent applications stay (they are the record of what was sent). */
@@ -102,6 +135,20 @@ export class ApplicationsService {
     const row = await findRow(this.prisma, userId, id);
     if (!row) throw new NotFoundException('Application not found');
     return row;
+  }
+
+  private async dto(row: Row): Promise<ApplicationDto> {
+    return { ...toDto(row), sendBlockedReason: await this.sendBlockedReason(row.userId, row.listing.portal) };
+  }
+
+  private async sendBlockedReason(userId: string, portal: string): Promise<string | null> {
+    if (!canApplyOn(portal)) return `Sending on ${portal} is not supported yet. Open the listing and send it by hand.`;
+    const account = await this.prisma.db.portalAccount.findUnique({
+      where: { userId_portal: { userId, portal } },
+      select: { sessionStateEnc: true },
+    });
+    if (!account?.sessionStateEnc) return `Log in on ${portal} first: run "pnpm portal-login ${portal}" (Portals page).`;
+    return null;
   }
 
   private assertDraft(row: Row): void {
@@ -136,7 +183,7 @@ export class ApplicationsService {
   }
 }
 
-function toDto(row: Row): ApplicationDto {
+function toDto(row: Row): Omit<ApplicationDto, 'sendBlockedReason'> {
   return {
     id: row.id,
     listingId: row.listingId,
@@ -147,6 +194,7 @@ function toDto(row: Row): ApplicationDto {
     message: row.message ?? '',
     documentIds: row.documentIds,
     createdAt: row.createdAt.toISOString(),
+    queuedAt: row.queuedAt?.toISOString() ?? null,
     sentAt: row.sentAt?.toISOString() ?? null,
     error: row.error,
   };

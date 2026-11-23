@@ -1,5 +1,6 @@
 import { createPrismaClient } from '@apartment-hunter/db';
 import { PgBoss } from 'pg-boss';
+import { startApplier } from './apply/apply.js';
 import { startCleanup } from './cleanup/cleanup.js';
 import { loadRootEnv } from './env.js';
 import { startMatcher } from './matching/matcher.js';
@@ -18,6 +19,7 @@ await boss.start();
 await startScheduler(boss, db);
 await startMatcher(boss, db);
 await startCleanup(boss, db);
+await startApplier(boss, db);
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {

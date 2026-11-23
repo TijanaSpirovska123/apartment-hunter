@@ -236,6 +236,10 @@ model Application {
   screenshotKey   String?   @map("screenshot_key")
   sentAt          DateTime? @map("sent_at") @db.Timestamptz
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// When the owner pressed Send (status queued). F4.2.
+  queuedAt        DateTime? @map("queued_at") @db.Timestamptz
+  /// When the worker started sending it; counts towards the 10 sends per hour. F4.2.
+  startedAt       DateTime? @map("started_at") @db.Timestamptz
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   listing       Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
@@ -244,7 +248,17 @@ model Application {
   /// Stops a retrying worker from applying twice.
   @@unique([userId, listingId])
   @@index([listingId])
+  @@index([status])
   @@map("applications")
+}
+
+/// App-wide switches (F4.2). key `applying_paused`: the kill switch, value true stops every send.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("settings")
 }
 
 /// In-app notifications: the bell in the toolbar (F3.3; owner's decision 2026-11-18: no e-mail, push or Telegram).
