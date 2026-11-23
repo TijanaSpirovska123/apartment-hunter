@@ -50,6 +50,7 @@ pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only
 | `pnpm soak [--hours 24]` | F0.4 soak test: every spike URL every 5 min ± 30 s, one portal at a time; log in `apps/worker/.spike/soak-*.jsonl`. Blocked portal → paused 60 min, dropped after 3 blocks |
 | `pnpm soak --report <file>` | Summarise a soak log as a markdown table (success rate, blocks, new listings) |
 | `pnpm portal-login <portal>` | F1.5: needs `pnpm dev` running. Asks for your app e-mail + password (hidden), opens a visible browser on the portal and fills in the username saved on the Portals page; you type the password and log in by hand (captchas too), press Enter, and the portal's cookies are stored encrypted for your account. Set `AH_EMAIL` to skip the e-mail prompt, `--api=<url>` or `API_URL` for another API |
+| `pnpm apply-check "<WG-Gesucht listing URL>"` | F4.3 dry run: opens the listing's WG-Gesucht message form with your saved login, fills in your template message and saves screenshots to `apps/worker/.spike/`. **Never presses Senden.** Needs `pnpm portal-login wggesucht` first |
 | `pnpm score-check "<search name>"` | F3.2 acceptance check: shows 10 recent listings for the search, asks for your 3 favourites, scores all 10 with Claude Haiku and prints PASS when the favourites rank in the top 4. Needs `ANTHROPIC_API_KEY` in `.env`; changes nothing in the database |
 
 ### Spike search URLs

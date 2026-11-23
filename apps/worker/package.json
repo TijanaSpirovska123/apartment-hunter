@@ -13,6 +13,7 @@
     "spike": "tsx src/spike.ts",
     "soak": "tsx src/soak.ts",
     "portal-login": "tsx src/portal-login.ts",
+    "apply-check": "tsx src/apply-check.ts",
     "score-check": "tsx src/score-check.ts"
   },
   "dependencies": {

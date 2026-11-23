@@ -21,6 +21,7 @@
     "db:migrate:dev": "pnpm --filter @apartment-hunter/db migrate:dev",
     "db:seed": "pnpm --filter @apartment-hunter/db seed",
     "portal-login": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker portal-login",
+    "apply-check": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker apply-check",
     "score-check": "pnpm -s build:shared && pnpm -s --filter @apartment-hunter/worker score-check"
   }
 }

@@ -4,7 +4,7 @@ import type { Portal } from './portal.js';
  * F4.2: portals the app can send applications on (each needs its own form script). Empty until the first
  * one is built: WG-Gesucht (F4.3), then ImmoScout24 (F4.4, one-tap only).
  */
-export const APPLY_PORTALS: readonly Portal[] = [];
+export const APPLY_PORTALS: readonly Portal[] = ['wggesucht'];
 
 export function canApplyOn(portal: string): portal is Portal {
   return (APPLY_PORTALS as readonly string[]).includes(portal);

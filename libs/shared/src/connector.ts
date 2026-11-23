@@ -42,6 +42,10 @@ export interface ApplyResult {
   error?: string;
   /** PNG of the confirmation (or failure) page. */
   screenshot?: Uint8Array;
+  /** The portal showed its login page: the saved session has expired (account → needs_login). */
+  sessionExpired?: boolean;
+  /** The browser's cookies after the send (refreshed tokens), to store instead of the old session. */
+  sessionState?: unknown;
 }
 
 /** One implementation per portal. The connectors themselves arrive in F0.3. */

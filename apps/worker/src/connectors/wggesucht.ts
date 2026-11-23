@@ -1,4 +1,10 @@
-import type { NormalizedListing, PortalConnector, SearchParams } from '@apartment-hunter/shared';
+import type {
+  ApplicationRequest,
+  ApplyResult,
+  NormalizedListing,
+  PortalConnector,
+  SearchParams,
+} from '@apartment-hunter/shared';
 import { assertPortalUrl } from './block.js';
 import {
   readCards,
@@ -8,6 +14,7 @@ import {
   type RawCard,
 } from './browser.js';
 import { clean, findEuro, findGermanDate, findM2, findRooms } from './text.js';
+import { applyOnWgGesucht, type WgApplyOptions } from './wggesucht-apply.js';
 
 // Card layout as of 2026-11: the whole card is an <a class="wgg-list-card offer_list_item">.
 export const WGGESUCHT_CARDS: CardConfig = {
@@ -63,11 +70,16 @@ export class WgGesuchtConnector implements PortalConnector {
   readonly portal = 'wggesucht' as const;
   readonly autoApplySupported = true;
 
-  constructor(private readonly options: BrowserSearchOptions = {}) {}
+  constructor(private readonly options: BrowserSearchOptions & WgApplyOptions = {}) {}
 
   async search({ searchUrl }: SearchParams): Promise<NormalizedListing[]> {
     assertPortalUrl(this.portal, searchUrl);
     const cards = await readCards(this.portal, searchUrl, WGGESUCHT_CARDS, this.options);
     return uniqueListings(cards.map(normalizeWgGesucht));
+  }
+
+  /** F4.3: the message through WG-Gesucht's own form, in the owner's logged-in session. */
+  apply(listing: NormalizedListing, application: ApplicationRequest): Promise<ApplyResult> {
+    return applyOnWgGesucht(listing, application, this.options);
   }
 }

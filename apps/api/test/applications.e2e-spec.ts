@@ -134,11 +134,13 @@ describe('applications (e2e)', () => {
 
   describe('sending (F4.2)', () => {
     const supported = APPLY_PORTALS as Portal[];
+    const original = [...supported];
     afterEach(() => {
-      supported.length = 0; // no portal has a sender before F4.3
+      supported.splice(0, supported.length, ...original);
     });
 
     it('Send is refused with a clear reason while the portal has no sender yet', async () => {
+      supported.length = 0;
       const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
       expect(draft.sendBlockedReason).toContain('Sending on wggesucht is not supported yet');
       const res = await http().post(`/api/applications/${draft.id}/send`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(422);
@@ -146,7 +148,6 @@ describe('applications (e2e)', () => {
     });
 
     it('needs a saved login session on the portal, then queues it; cancel takes it back to draft', async () => {
-      supported.push('wggesucht');
       const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
       expect(draft.sendBlockedReason).toContain('pnpm portal-login wggesucht');
       await http().post(`/api/applications/${draft.id}/send`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(422);
@@ -174,7 +175,7 @@ describe('applications (e2e)', () => {
 
     it('the kill switch can be read and switched', async () => {
       await http().get('/api/sending').expect(401);
-      expect((await http().get('/api/sending').set('Cookie', cookie).expect(200)).body).toEqual({ paused: false, maxPerHour: 10, portals: [] });
+      expect((await http().get('/api/sending').set('Cookie', cookie).expect(200)).body).toEqual({ paused: false, maxPerHour: 10, portals: ['wggesucht'] });
       const paused = await http().put('/api/sending').set('Cookie', cookie).send({ paused: true }).expect(200);
       expect(paused.body.paused).toBe(true);
       expect((await db.setting.findUniqueOrThrow({ where: { key: 'applying_paused' } })).value).toBe(true);

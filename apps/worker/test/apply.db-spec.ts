@@ -205,4 +205,22 @@ describe('applier (database)', () => {
     });
     expect((await bell()).map((b) => b.kind)).toEqual(['application_needs_user', 'application_failed']);
   });
+
+  it('keeps the refreshed login after a send; an expired login → needs_user and the account needs a new login', async () => {
+    const fresh = { cookies: [{ name: 'login_token', value: 'new' }], origins: [] };
+    answer = async () => ({ status: 'sent', sessionState: fresh });
+    const ok = await queued('wggesucht');
+    await claimDue(db, NOW);
+    expect(await sendApplication(deps(), ok)).toBe('sent');
+    let account = await db.portalAccount.findUniqueOrThrow({ where: { userId_portal: { userId, portal: 'wggesucht' } } });
+    expect(JSON.parse(decryptFile(Buffer.from(account.sessionStateEnc!), KEY).toString())).toEqual(fresh);
+    expect(account).toMatchObject({ status: 'ok', lastOkAt: NOW });
+
+    answer = async () => ({ status: 'needs_user', sessionExpired: true, error: 'The WG-Gesucht login has expired.' });
+    const expired = await queued('wggesucht');
+    await claimDue(db, NOW);
+    expect(await sendApplication(deps(), expired)).toBe('needs_user');
+    account = await db.portalAccount.findUniqueOrThrow({ where: { userId_portal: { userId, portal: 'wggesucht' } } });
+    expect(account).toMatchObject({ status: 'needs_login', sessionStateEnc: null });
+  });
 });

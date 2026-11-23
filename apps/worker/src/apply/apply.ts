@@ -137,6 +137,15 @@ export async function sendApplication(deps: SendDeps, applicationId: string): Pr
         ...(screenshotKey ? { screenshotKey } : {}),
       },
     });
+    const account = { userId_portal: { userId: app.userId, portal } };
+    if (result.sessionExpired) {
+      // The portal showed its login page: the owner logs in again with `pnpm portal-login`.
+      await db.portalAccount.update({ where: account, data: { status: 'needs_login', sessionStateEnc: null } });
+    } else if (result.sessionState) {
+      // Keep the refreshed tokens, so the login lasts as long as the portal allows.
+      const state = encryptFile(Buffer.from(JSON.stringify(result.sessionState)), deps.key());
+      await db.portalAccount.update({ where: account, data: { sessionStateEnc: new Uint8Array(state), status: 'ok', lastOkAt: deps.now() } });
+    }
     await notifyResult(db, app.userId, app.listing, result.status, result.error);
     log(`[apply] ${portal} "${title}": ${result.status}${result.error ? ` (${result.error})` : ''}`);
     return result.status;
