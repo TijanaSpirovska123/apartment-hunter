@@ -3,12 +3,13 @@ import { APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { PortalAccountsModule } from './portal-accounts/portal-accounts.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { SearchesModule } from './searches/searches.module.js';
 
 @Module({
-  imports: [AuthModule, ProfileModule, SearchesModule, PortalAccountsModule],
+  imports: [AuthModule, ProfileModule, SearchesModule, PortalAccountsModule, NotificationsModule],
   controllers: [AppController],
   providers: [AppService, { provide: APP_PIPE, useClass: StandardSchemaValidationPipe }],
 })

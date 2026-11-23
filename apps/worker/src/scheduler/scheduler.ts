@@ -5,7 +5,7 @@ import { createConnector } from '../connectors/index.js';
 import { markAlerted, pausedPortals, recordBlock, recordSuccess } from '../blocks/blocks.js';
 import { isBaselineCrawl } from '../ingest/baseline.js';
 import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
-import { LogOwnerNotifier, type OwnerNotifier } from '../notify/owner.js';
+import { DbOwnerNotifier, type OwnerNotifier } from '../notify/owner.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
 import { crawlQueue, type CrawlJobData, type SearchForCrawl } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
@@ -30,7 +30,7 @@ export async function startScheduler(
   boss: PgBoss,
   db: PrismaClient,
   log: (m: string) => void = console.log,
-  notifier: OwnerNotifier = new LogOwnerNotifier(),
+  notifier: OwnerNotifier = new DbOwnerNotifier(db),
 ) {
   const tickDeps: TickDeps = {
     activeSearches: () => db.search.findMany({ where: { active: true }, select: searchColumns }) as Promise<SearchForCrawl[]>,
@@ -62,15 +62,29 @@ export async function startScheduler(
       const until = pausedUntil.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
       log(`[blocks] ${portal} paused until ${until} after a block page: ${reason}`);
       if (!alert) return;
-      await notifier.alert(
-        `${portal} showed a captcha or block page (${reason}). Crawling it is paused until ${until}; ` +
+      await notifier.alert({
+        kind: 'portal_blocked',
+        portal,
+        title: `${portal} blocked us`,
+        body:
+          `${portal} showed a captcha or block page (${reason}). Crawling it is paused until ${until}; ` +
           'saved accounts are marked blocked. Nothing is retried before then. If it keeps happening, check the ' +
           'portal by hand in a browser.',
-      );
+      });
       await markAlerted(db, portal);
     },
     async onSuccess(portal) {
-      if (await recordSuccess(db, portal)) log(`[blocks] ${portal} works again; pause lifted`);
+      const lifted = await recordSuccess(db, portal);
+      if (!lifted) return;
+      log(`[blocks] ${portal} works again; pause lifted`);
+      if (lifted.alerted) {
+        await notifier.alert({
+          kind: 'portal_ok',
+          portal,
+          title: `${portal} works again`,
+          body: `Crawling ${portal} succeeded again; the pause is lifted and new flats are checked as usual.`,
+        });
+      }
     },
     async startRun(run) {
       const row = await db.crawlRun.create({ data: { ...run, status: 'running' }, select: { id: true } });

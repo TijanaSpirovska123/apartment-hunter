@@ -35,18 +35,21 @@ export async function markAlerted(db: PrismaClient, portal: string, now = new Da
 
 /**
  * A successful crawl (`ok` or `empty`) ends a block episode: the pause row goes, and accounts marked
- * `blocked` go back to `ok` when a login session is saved, otherwise `needs_login`. Returns true when the
- * portal had been blocked.
+ * `blocked` go back to `ok` when a login session is saved, otherwise `needs_login`. Returns null when the
+ * portal was not blocked, else whether the owner had been alerted about the block (then they get a
+ * "works again" alert too).
  */
-export async function recordSuccess(db: PrismaClient, portal: string): Promise<boolean> {
+export async function recordSuccess(db: PrismaClient, portal: string): Promise<{ alerted: boolean } | null> {
+  const pause = await db.portalPause.findUnique({ where: { portal } });
+  if (!pause) return null;
   const { count } = await db.portalPause.deleteMany({ where: { portal } });
-  if (count === 0) return false;
+  if (count === 0) return null; // lifted by a parallel crawl meanwhile
   await db.portalAccount.updateMany({
     where: { portal, status: 'blocked', sessionStateEnc: { not: null } },
     data: { status: 'ok' },
   });
   await db.portalAccount.updateMany({ where: { portal, status: 'blocked' }, data: { status: 'needs_login' } });
-  return true;
+  return { alerted: pause.alertedAt !== null };
 }
 
 /** Portals paused right now, with the end of their pause. */

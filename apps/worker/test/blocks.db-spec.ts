@@ -55,12 +55,12 @@ describe('blocks (database)', () => {
   });
 
   it('a successful crawl ends the episode and restores account statuses; a later block alerts again', async () => {
-    expect(await recordSuccess(db, 'wggesucht')).toBe(true);
-    expect(await recordSuccess(db, 'kleinanzeigen')).toBe(true);
+    expect(await recordSuccess(db, 'wggesucht')).toEqual({ alerted: true }); // alerted → a "works again" alert too
+    expect(await recordSuccess(db, 'kleinanzeigen')).toEqual({ alerted: false });
     expect(await status('wggesucht')).toBe('ok'); // login session saved
     expect(await status('kleinanzeigen')).toBe('needs_login'); // none saved
     expect(await db.portalPause.count()).toBe(0);
-    expect(await recordSuccess(db, 'wggesucht')).toBe(false); // nothing to lift
+    expect(await recordSuccess(db, 'wggesucht')).toBeNull(); // nothing to lift
 
     expect((await recordBlock(db, 'wggesucht', 'HTTP 429', minutesLater(120))).alert).toBe(true);
   });

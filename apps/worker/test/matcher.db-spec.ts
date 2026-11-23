@@ -34,6 +34,8 @@ describe('matcher (database)', () => {
 
   beforeAll(async () => {
     db = createPrismaClient();
+    // The test files share one database: other files' searches must not match these listings.
+    await db.search.updateMany({ data: { active: false } });
     boss = new PgBoss({ connectionString: process.env.DATABASE_URL, schema: 'pgboss' });
     await boss.start();
     await ensureMatchQueue(boss);

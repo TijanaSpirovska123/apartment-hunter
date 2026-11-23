@@ -214,7 +214,7 @@ model ListingMatch {
 
   search        Search         @relation(fields: [searchId], references: [id], onDelete: Cascade)
   listing       Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
-  notifications Notification[]
+  notification  Notification?
 
   @@unique([searchId, listingId])
   @@index([listingId])
@@ -247,22 +247,30 @@ model Application {
   @@map("applications")
 }
 
+/// In-app notifications: the bell in the toolbar (F3.3; owner's decision 2026-11-18: no e-mail, push or Telegram).
 model Notification {
-  id       String    @id @default(uuid()) @db.Uuid
-  userId   String    @map("user_id") @db.Uuid
-  matchId  String    @map("match_id") @db.Uuid
-  /// telegram | push | email
-  channel  String
-  sentAt   DateTime? @map("sent_at") @db.Timestamptz
-  openedAt DateTime? @map("opened_at") @db.Timestamptz
-  /// apply | open | skip
-  action   String?
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// match | portal_blocked | portal_ok (later needs_user)
+  kind      String    @default("match")
+  /// The flat's title for a match, the headline of an alert.
+  title     String
+  /// The one-line reason for a match, the alert text otherwise.
+  body      String?
+  /// Set for kind = match: one notification per match.
+  matchId   String?   @unique @map("match_id") @db.Uuid
+  /// in_app (the only channel for now)
+  channel   String    @default("in_app")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  readAt    DateTime? @map("read_at") @db.Timestamptz
+  /// apply | open | skip: the owner's last button press on a match notification
+  action    String?
+  actedAt   DateTime? @map("acted_at") @db.Timestamptz
 
-  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  match ListingMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match ListingMatch? @relation(fields: [matchId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
-  @@index([matchId])
+  @@index([userId, createdAt])
   @@map("notifications")
 }
 

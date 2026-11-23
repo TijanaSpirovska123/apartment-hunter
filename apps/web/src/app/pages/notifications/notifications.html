@@ -1,0 +1,114 @@
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<div class="head">
+  <h1>Notifications</h1>
+  <button mat-stroked-button type="button" (click)="markAllRead()" [disabled]="unread() === 0">
+    <mat-icon>done_all</mat-icon>
+    Mark all as read
+  </button>
+</div>
+
+@if (!loading() && items().length === 0) {
+  <p class="empty">
+    Nothing yet. New flats that pass one of your searches appear here, and so do alerts about the portals
+    (for example when one blocks the app for a while).
+  </p>
+}
+
+<ul class="list">
+  @for (n of items(); track n.id) {
+    <li
+      class="note"
+      [class.unread]="!n.readAt"
+      [class.skipped]="n.action === 'skip'"
+      [class.alert]="n.kind === 'portal_blocked'"
+      (click)="open(n)"
+    >
+      @if (n.listing?.imageUrl; as src) {
+        <img class="photo" [src]="src" alt="" loading="lazy" referrerpolicy="no-referrer" />
+      } @else {
+        <div class="photo placeholder"><mat-icon>{{ icon(n) }}</mat-icon></div>
+      }
+
+      <div class="content">
+        <div class="title-row">
+          @if (!n.readAt) {
+            <span class="dot" aria-label="unread"></span>
+          }
+          <span class="title">{{ n.title }}</span>
+        </div>
+
+        @if (n.listing; as l) {
+          <div class="facts">
+            @if (rent(n); as r) {
+              <span class="rent">{{ r }}</span>
+            }
+            @if (l.m2 != null) {
+              <span>{{ de(l.m2) }} m²</span>
+            }
+            @if (l.rooms != null) {
+              <span>{{ de(l.rooms) }} rooms</span>
+            }
+            @if (town(n); as t) {
+              <span>{{ t }}</span>
+            }
+            <span class="portal">{{ portalName(l.portal) }}</span>
+          </div>
+        }
+
+        @if (n.body) {
+          <p class="body">
+            @if (n.score != null) {
+              <strong>{{ n.score }}/100 ·</strong>
+            }
+            {{ n.body }}
+          </p>
+        }
+
+        <div class="meta">
+          <span>{{ n.createdAt | date: 'd MMM, HH:mm' }}</span>
+          @if (n.searchName) {
+            <span>· search “{{ n.searchName }}”</span>
+          }
+          @if (n.action === 'skip') {
+            <span>· skipped</span>
+          } @else if (n.action === 'open') {
+            <span>· opened</span>
+          }
+        </div>
+
+        @if (n.listing) {
+          <div class="actions">
+            <button mat-flat-button type="button" (click)="openListing(n, $event)">
+              <mat-icon>open_in_new</mat-icon>
+              Open
+            </button>
+            <span matTooltip="Applying from the app comes in a later step (Phase 4)">
+              <button mat-stroked-button type="button" disabled>
+                <mat-icon>send</mat-icon>
+                Apply
+              </button>
+            </span>
+            <button mat-button type="button" (click)="skip(n, $event)" [disabled]="n.action === 'skip'">
+              <mat-icon>visibility_off</mat-icon>
+              Skip
+            </button>
+          </div>
+        }
+      </div>
+
+      <button
+        mat-icon-button
+        type="button"
+        class="read-toggle"
+        (click)="toggleRead(n, $event)"
+        [matTooltip]="n.readAt ? 'Mark as unread' : 'Mark as read'"
+        [attr.aria-label]="n.readAt ? 'Mark as unread' : 'Mark as read'"
+      >
+        <mat-icon>{{ n.readAt ? 'mark_email_unread' : 'mark_email_read' }}</mat-icon>
+      </button>
+    </li>
+  }
+</ul>

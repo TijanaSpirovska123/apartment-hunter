@@ -32,8 +32,9 @@ describe('ingest (database)', () => {
   let searchId: string;
   let crawlRunId: string;
 
+  // Only this file's jobs: the test files share one database and pg-boss schema.
   const matchJobs = async () =>
-    db.$queryRaw<{ data: MatchJobData }[]>`SELECT data FROM pgboss.job WHERE name = ${MATCH_QUEUE} ORDER BY created_on`;
+    db.$queryRaw<{ data: MatchJobData }[]>`SELECT data FROM pgboss.job WHERE name = ${MATCH_QUEUE} AND data->>'crawlRunId' = ${crawlRunId} ORDER BY created_on`;
 
   beforeAll(async () => {
     db = createPrismaClient();

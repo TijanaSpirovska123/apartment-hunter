@@ -44,5 +44,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/portals/portals').then((m) => m.PortalsPage),
     title: 'Portal accounts · Apartment Hunter',
   },
+  {
+    path: 'notifications',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/notifications/notifications').then((m) => m.NotificationsPage),
+    title: 'Notifications · Apartment Hunter',
+  },
   { path: '**', redirectTo: '' },
 ];

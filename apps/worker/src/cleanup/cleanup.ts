@@ -10,13 +10,16 @@ export const CLEANUP_CRON = '30 3 * * *';
 export interface CleanupResult {
   crawlRuns: number;
   listings: number;
+  /** App alerts (no flat) older than KEEP_DAYS that were read. F3.3. */
+  alerts: number;
 }
 
 /**
  * Deletes crawl runs older than `KEEP_DAYS`, and listings no crawl has seen for `KEEP_DAYS` together with
  * their skipped matches (the cascade). A listing is kept whatever its age when it is still being seen (it
  * would come back as "new" and be notified twice), when any search notified or auto-applied it, when one
- * of its matches has a notification, or when anybody applied to it.
+ * of its matches has a notification, or when anybody applied to it. Also deletes read app alerts (portal
+ * blocked / works again) older than `KEEP_DAYS`; unread ones stay until the owner has seen them.
  */
 export async function cleanup(db: PrismaClient, now = new Date()): Promise<CleanupResult> {
   const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000);
@@ -27,11 +30,14 @@ export async function cleanup(db: PrismaClient, now = new Date()): Promise<Clean
         lastSeenAt: { lt: cutoff },
         applications: { none: {} },
         matches: {
-          none: { OR: [{ decision: { in: ['notify', 'auto_apply'] } }, { notifications: { some: {} } }] },
+          none: { OR: [{ decision: { in: ['notify', 'auto_apply'] } }, { notification: { isNot: null } }] },
         },
       },
     });
-    return { crawlRuns: runs.count, listings: listings.count };
+    const alerts = await tx.notification.deleteMany({
+      where: { matchId: null, createdAt: { lt: cutoff }, readAt: { not: null } },
+    });
+    return { crawlRuns: runs.count, listings: listings.count, alerts: alerts.count };
   });
 }
 
@@ -47,7 +53,7 @@ export async function startCleanup(boss: PgBoss, db: PrismaClient, log: (m: stri
     const result = await cleanup(db);
     log(
       `[cleanup] removed ${result.listings} listing(s) not seen for ${KEEP_DAYS} days and ` +
-        `${result.crawlRuns} crawl run(s) older than ${KEEP_DAYS} days`,
+        `${result.crawlRuns} crawl run(s) and ${result.alerts} read alert(s) older than ${KEEP_DAYS} days`,
     );
     return result;
   });

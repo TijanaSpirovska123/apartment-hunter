@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@apartment-hunter/db';
 import type { PgBoss } from 'pg-boss';
 import { ensureMatchQueue, MATCH_QUEUE, type MatchJobData } from '../ingest/ingest.js';
+import { notifyMatch } from '../notify/owner.js';
 import { hardFilter, type FilterListing, type FilterSearch } from './hard-filter.js';
 import { createClaudeScorer, SCORE_MODEL, scoreWithFallback, type Scorer, type ScoreListing, type ScoreSearch } from './score.js';
 
@@ -76,6 +77,7 @@ async function scoreMatch(
       data: { decision: 'notify', reasons: { hardFilter: [], reason: UNSCORED_REASON, scored: false } },
     });
     log(`[score] ${listing.portal} "${shortTitle(listing.title)}" → search "${search.name}": NOTIFY (AI scoring off)`);
+    await toBell(db, listing, search);
     return true;
   }
   const result = await scoreWithFallback(scorer, toScoreListing(listing), toScoreSearch(search), log);
@@ -99,7 +101,33 @@ async function scoreMatch(
     `[score] ${listing.portal} "${shortTitle(listing.title)}" → search "${search.name}": ${result.score}/100 ` +
       `(min ${search.minScore}) → ${notify ? 'NOTIFY' : 'skip'}: ${result.one_line_reason}`,
   );
+  if (notify) await toBell(db, listing, search);
   return notify;
+}
+
+/** F3.3: the unread bell entry for a match just decided `notify` (once per user and flat). */
+async function toBell(db: PrismaClient, listing: ListingRow, search: SearchRow): Promise<void> {
+  const match = await db.listingMatch.findUnique({
+    where: { searchId_listingId: { searchId: search.id, listingId: listing.id } },
+    select: { id: true },
+  });
+  if (match) await notifyMatch(db, match.id);
+}
+
+/**
+ * F3.3: bell entries for `notify` matches of the last `PENDING_SCORE_HOURS` that have none (the worker
+ * stopped between deciding and notifying). Returns how many it created.
+ */
+export async function notifyMissing(db: PrismaClient, now = new Date()): Promise<number> {
+  const since = new Date(now.getTime() - PENDING_SCORE_HOURS * 3_600_000);
+  const missing = await db.listingMatch.findMany({
+    where: { decision: { in: ['notify', 'auto_apply'] }, createdAt: { gte: since }, notification: { is: null } },
+    select: { id: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  let created = 0;
+  for (const m of missing) if (await notifyMatch(db, m.id)) created++;
+  return created;
 }
 
 /**
@@ -200,6 +228,8 @@ export async function startMatcher(
   );
   const decided = await scorePending(db, scorer, log);
   if (decided > 0) log(`[score] decided ${decided} match(es) left undecided`);
+  const belled = await notifyMissing(db);
+  if (belled > 0) log(`[notify] added ${belled} missing bell notification(s)`);
   await boss.work<MatchJobData>(MATCH_QUEUE, { batchSize: 1, localConcurrency: 1 }, async ([job]) =>
     job ? matchListing(db, job.data.listingId, log, scorer) : undefined,
   );

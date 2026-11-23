@@ -76,7 +76,7 @@ describe('cleanup (database)', () => {
     const match = await db.listingMatch.create({
       data: { searchId, listingId: withNotification.id, score: 80, decision: 'skip' },
     });
-    await db.notification.create({ data: { userId, matchId: match.id, channel: 'in_app', sentAt: daysAgo(29) } });
+    await db.notification.create({ data: { userId, matchId: match.id, title: 'old-with-notification', createdAt: daysAgo(29) } });
     await db.application.create({ data: { userId, listingId: applied.id, mode: 'manual', status: 'sent' } });
 
     expect((await cleanup(db, NOW)).listings).toBe(0);
@@ -85,7 +85,19 @@ describe('cleanup (database)', () => {
     }
   });
 
+  it(`deletes read app alerts older than ${KEEP_DAYS} days; unread and newer ones stay (F3.3)`, async () => {
+    const alert = (title: string, createdAt: Date, readAt: Date | null) =>
+      db.notification.create({ data: { userId, kind: 'portal_blocked', title, createdAt, readAt } });
+    await alert('old-read', daysAgo(6), daysAgo(6));
+    await alert('old-unread', daysAgo(6), null);
+    await alert('new-read', daysAgo(1), daysAgo(1));
+
+    expect((await cleanup(db, NOW)).alerts).toBe(1);
+    const left = await db.notification.findMany({ where: { userId, kind: 'portal_blocked' }, select: { title: true } });
+    expect(left.map((n) => n.title).toSorted()).toEqual(['new-read', 'old-unread']);
+  });
+
   it('a second run right after deletes nothing', async () => {
-    expect(await cleanup(db, NOW)).toEqual({ crawlRuns: 0, listings: 0 });
+    expect(await cleanup(db, NOW)).toEqual({ crawlRuns: 0, listings: 0, alerts: 0 });
   });
 });
