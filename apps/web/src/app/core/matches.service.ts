@@ -2,7 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export type MatchStatus = 'new' | 'seen' | 'opened' | 'skipped' | 'applied' | 'filtered';
+export type MatchStatus = 'new' | 'seen' | 'opened' | 'skipped' | 'draft' | 'applied' | 'filtered';
 
 export interface MatchSearch {
   searchId: string;
@@ -39,6 +39,7 @@ export const STATUS_LABELS: Record<MatchStatus, string> = {
   seen: 'Seen',
   opened: 'Opened',
   skipped: 'Skipped',
+  draft: 'Draft saved',
   applied: 'Applied',
   filtered: 'Filtered out',
 };

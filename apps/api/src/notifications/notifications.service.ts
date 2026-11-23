@@ -7,6 +7,7 @@ export type NotificationAction = 'open' | 'apply' | 'skip';
 
 /** The flat behind a `match` notification. */
 export interface NotificationListingDto {
+  listingId: string;
   portal: string;
   url: string;
   imageUrl: string | null;
@@ -49,6 +50,7 @@ const include = {
       search: { select: { name: true } },
       listing: {
         select: {
+          id: true,
           portal: true,
           url: true,
           imageUrls: true,
@@ -144,6 +146,7 @@ function toDto(row: Row): NotificationDto {
     score: match?.score ?? null,
     listing: l
       ? {
+          listingId: l.id,
           portal: l.portal,
           url: l.url,
           imageUrl: l.imageUrls[0] ?? null,

@@ -86,13 +86,16 @@
             Open
           </button>
           @if (m.notificationId) {
-            <span matTooltip="Applying from the app comes in a later step (Phase 4)">
-              <button mat-stroked-button type="button" disabled>
-                <mat-icon>send</mat-icon>
-                Apply
-              </button>
-            </span>
-            <button mat-button type="button" (click)="skip(m)" [disabled]="m.status === 'skipped' || m.status === 'applied'">
+            <button mat-stroked-button type="button" (click)="apply(m)">
+              <mat-icon>{{ m.status === 'draft' || m.status === 'applied' ? 'edit_note' : 'send' }}</mat-icon>
+              {{ m.status === 'draft' ? 'Draft' : m.status === 'applied' ? 'Application' : 'Apply' }}
+            </button>
+            <button
+              mat-button
+              type="button"
+              (click)="skip(m)"
+              [disabled]="m.status === 'skipped' || m.status === 'draft' || m.status === 'applied'"
+            >
               <mat-icon>visibility_off</mat-icon>
               Skip
             </button>

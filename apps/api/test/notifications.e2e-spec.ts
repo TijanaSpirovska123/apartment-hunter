@@ -101,6 +101,7 @@ describe('notifications (e2e)', () => {
       searchName: 'Freiburg',
       score: null,
       listing: {
+        listingId: expect.any(String),
         portal: 'kleinanzeigen',
         url: 'https://www.kleinanzeigen.de/s-anzeige/bell-1',
         imageUrl: 'https://img.example/1.jpg',

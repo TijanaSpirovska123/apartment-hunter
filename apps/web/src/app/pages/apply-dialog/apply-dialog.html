@@ -1,0 +1,72 @@
+<h2 mat-dialog-title>Apply: {{ data.title }}</h2>
+
+<mat-dialog-content>
+  @if (busy()) {
+    <mat-progress-bar mode="indeterminate" class="progress" />
+  }
+
+  @if (application(); as app) {
+    @if (!isDraft()) {
+      <p class="info">This application is <strong>{{ app.status }}</strong> and can no longer be changed.</p>
+    }
+
+    <mat-form-field appearance="outline" class="message">
+      <mat-label>Message to the landlord</mat-label>
+      <textarea
+        matInput
+        rows="14"
+        [ngModel]="message()"
+        (ngModelChange)="message.set($event)"
+        [readonly]="!isDraft()"
+      ></textarea>
+      <mat-hint>Written from your <a routerLink="/profile" mat-dialog-close>Profile</a> with a template. Edit it freely.</mat-hint>
+      <mat-hint align="end" [class.over]="tooLong()">{{ message().length }} / {{ max }}</mat-hint>
+    </mat-form-field>
+
+    <h3>Documents</h3>
+    @if (documents().length === 0) {
+      <p class="info">
+        No documents yet. Upload your PDFs on the <a routerLink="/profile" mat-dialog-close>Profile</a> page; the message
+        then names them.
+      </p>
+    } @else {
+      <ul class="documents">
+        @for (d of documents(); track d.id) {
+          <li>
+            <mat-checkbox [checked]="chosen().has(d.id)" (change)="toggle(d.id, $event.checked)" [disabled]="!isDraft()">
+              {{ kindLabel(d.kind) }} · {{ d.filename }}
+            </mat-checkbox>
+          </li>
+        }
+      </ul>
+      <p class="info">The message names the ticked documents; they are attached where the portal's form allows it.</p>
+    }
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions>
+  @if (isDraft()) {
+    <button mat-button type="button" (click)="discard()" [disabled]="busy()">
+      <mat-icon>delete</mat-icon>
+      Discard
+    </button>
+    <button mat-button type="button" (click)="regenerate()" [disabled]="busy()" matTooltip="Write the message again from your Profile and the ticked documents">
+      <mat-icon>restart_alt</mat-icon>
+      Reset to template
+    </button>
+  }
+  <span class="spacer"></span>
+  <button mat-button type="button" mat-dialog-close>Close</button>
+  @if (isDraft()) {
+    <button mat-stroked-button type="button" (click)="save()" [disabled]="busy() || tooLong() || empty()">
+      <mat-icon>save</mat-icon>
+      Save draft
+    </button>
+    <span matTooltip="Sending from the app comes in the next steps (F4.2/F4.3)">
+      <button mat-flat-button type="button" disabled>
+        <mat-icon>send</mat-icon>
+        Send
+      </button>
+    </span>
+  }
+</mat-dialog-actions>

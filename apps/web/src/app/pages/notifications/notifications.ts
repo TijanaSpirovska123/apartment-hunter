@@ -3,8 +3,11 @@ import { Component, computed, inject, signal, type OnDestroy, type OnInit } from
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
+import { ApplyDialog, type ApplyDialogData, type ApplyDialogResult } from '../apply-dialog/apply-dialog';
 import { BELL_POLL_MS, NotificationsService, type AppNotification } from '../../core/notifications.service';
 import { PORTAL_OPTIONS } from '../../core/searches.service';
 
@@ -20,6 +23,7 @@ const PORTAL_NAMES = new Map<string, string>(PORTAL_OPTIONS.map((p) => [p.value,
 export class NotificationsPage implements OnInit, OnDestroy {
   private readonly api = inject(NotificationsService);
   private readonly snack = inject(MatSnackBar);
+  private readonly dialog = inject(MatDialog);
 
   protected readonly items = signal<AppNotification[]>([]);
   protected readonly loading = signal(true);
@@ -93,6 +97,19 @@ export class NotificationsPage implements OnInit, OnDestroy {
     event.stopPropagation();
     if (n.listing) window.open(n.listing.url, '_blank', 'noopener,noreferrer');
     await this.update(() => this.api.act(n.id, 'open'));
+  }
+
+  /** F4.1: the application draft for this flat (template message + documents). */
+  async apply(n: AppNotification, event: Event): Promise<void> {
+    event.stopPropagation();
+    if (!n.listing) return;
+    const ref = this.dialog.open<ApplyDialog, ApplyDialogData, ApplyDialogResult>(ApplyDialog, {
+      data: { listingId: n.listing.listingId, title: n.title },
+      width: '720px',
+      maxWidth: '95vw',
+    });
+    const result = await firstValueFrom(ref.afterClosed());
+    if (result && result !== 'discarded' && n.action !== 'apply') await this.update(() => this.api.act(n.id, 'apply'));
   }
 
   async skip(n: AppNotification, event: Event): Promise<void> {

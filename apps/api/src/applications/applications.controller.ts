@@ -1,0 +1,56 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { MAX_MESSAGE_CHARS } from '@apartment-hunter/shared';
+import { z } from 'zod';
+import { CurrentUser, type AuthUser } from '../auth/current-user.decorator.js';
+import { ApplicationsService, type ApplicationDto } from './applications.service.js';
+
+const draftSchema = z.object({ listingId: z.uuid() });
+const regenerateSchema = z.object({ documentIds: z.array(z.uuid()).max(20).optional() });
+const updateSchema = z.object({
+  message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
+  documentIds: z.array(z.uuid()).max(20),
+});
+
+/** F4.1: application drafts (message + documents), edited before sending. */
+@Controller('applications')
+export class ApplicationsController {
+  constructor(private readonly applications: ApplicationsService) {}
+
+  /** The flat's application; a new draft with the template message when there is none yet. */
+  @Post('draft')
+  @HttpCode(200)
+  draft(@CurrentUser() user: AuthUser, @Body({ schema: draftSchema }) body: z.output<typeof draftSchema>): Promise<ApplicationDto> {
+    return this.applications.draft(user.id, body.listingId);
+  }
+
+  @Get(':id')
+  get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<ApplicationDto> {
+    return this.applications.get(user.id, id);
+  }
+
+  @Put(':id')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: updateSchema }) body: z.output<typeof updateSchema>,
+  ): Promise<ApplicationDto> {
+    return this.applications.update(user.id, id, body.message, body.documentIds);
+  }
+
+  /** Writes the template again from the current profile (discards edits); optionally with new documents. */
+  @Post(':id/regenerate')
+  @HttpCode(200)
+  regenerate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: regenerateSchema }) body: z.output<typeof regenerateSchema>,
+  ): Promise<ApplicationDto> {
+    return this.applications.regenerate(user.id, id, body.documentIds);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  discard(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.applications.discard(user.id, id);
+  }
+}

@@ -18,6 +18,7 @@ const flat: AppNotification = {
   searchName: 'Freiburgs* Denzlingen',
   score: null,
   listing: {
+    listingId: 'l1',
     portal: 'kleinanzeigen',
     url: 'https://www.kleinanzeigen.de/s-anzeige/1',
     imageUrl: 'https://img.example/1.jpg',

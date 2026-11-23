@@ -10,6 +10,7 @@ export type NotificationKind = 'match' | 'portal_blocked' | 'portal_ok' | (strin
 export type NotificationAction = 'open' | 'apply' | 'skip';
 
 export interface NotificationListing {
+  listingId: string;
   portal: string;
   url: string;
   imageUrl: string | null;

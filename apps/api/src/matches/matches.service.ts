@@ -3,10 +3,11 @@ import { PrismaService } from '../prisma.service.js';
 
 /**
  * What happened to a flat, for the owner: `new` (notified, not looked at), `seen` (notification read),
- * `opened`, `skipped`, `applied` (an application exists; its own status comes with Phase 4), or
+ * `opened`, `skipped`, `draft` (an application draft is saved, F4.1), `applied` (an application was queued or
+ * sent; its own status is on the application), or
  * `filtered` (no search notified it: hard filter or score below the bar).
  */
-export type MatchStatus = 'new' | 'seen' | 'opened' | 'skipped' | 'applied' | 'filtered';
+export type MatchStatus = 'new' | 'seen' | 'opened' | 'skipped' | 'draft' | 'applied' | 'filtered';
 
 export interface MatchSearchDto {
   searchId: string;
@@ -105,9 +106,9 @@ export class MatchesService {
       },
     });
     const ids = listings.map((l) => l.id);
-    const applied = new Set(
-      (await db.application.findMany({ where: { userId, listingId: { in: ids } }, select: { listingId: true } })).map(
-        (a) => a.listingId,
+    const applications = new Map(
+      (await db.application.findMany({ where: { userId, listingId: { in: ids } }, select: { listingId: true, status: true } })).map(
+        (a) => [a.listingId, a.status],
       ),
     );
 
@@ -138,7 +139,7 @@ export class MatchesService {
         city: l.city,
         firstSeenAt: l.firstSeenAt.toISOString(),
         score: scores.length > 0 ? Math.max(...scores) : null,
-        status: status(notified.length > 0, applied.has(l.id), note),
+        status: status(notified.length > 0, applications.get(l.id) ?? null, note),
         notificationId: note?.id ?? null,
         searches,
       };
@@ -150,10 +151,11 @@ const rank = (decision: string | null) => (decision !== null && NOTIFIED.include
 
 function status(
   notified: boolean,
-  applied: boolean,
+  application: string | null,
   note: { readAt: Date | null; action: string | null } | null,
 ): MatchStatus {
-  if (applied) return 'applied';
+  if (application === 'draft') return 'draft';
+  if (application !== null) return 'applied';
   if (!notified) return 'filtered';
   if (note?.action === 'skip') return 'skipped';
   if (note?.action === 'open' || note?.action === 'apply') return 'opened';

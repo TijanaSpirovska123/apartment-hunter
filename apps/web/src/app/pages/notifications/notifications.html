@@ -85,12 +85,10 @@
               <mat-icon>open_in_new</mat-icon>
               Open
             </button>
-            <span matTooltip="Applying from the app comes in a later step (Phase 4)">
-              <button mat-stroked-button type="button" disabled>
-                <mat-icon>send</mat-icon>
-                Apply
-              </button>
-            </span>
+            <button mat-stroked-button type="button" (click)="apply(n, $event)">
+              <mat-icon>{{ n.action === 'apply' ? 'edit_note' : 'send' }}</mat-icon>
+              {{ n.action === 'apply' ? 'Draft' : 'Apply' }}
+            </button>
             <button mat-button type="button" (click)="skip(n, $event)" [disabled]="n.action === 'skip'">
               <mat-icon>visibility_off</mat-icon>
               Skip

@@ -1,0 +1,131 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../src/app.module.js';
+import { hashSessionToken, newSessionToken, SESSION_COOKIE } from '../src/auth/session-token.js';
+import { configureApp } from '../src/configure-app.js';
+import { PrismaService } from '../src/prisma.service.js';
+
+// F4.1 on the per-run test database (vitest.config.e2e.ts): drafts with the template message, no AI.
+
+describe('applications (e2e)', () => {
+  let app: INestApplication;
+  let db: PrismaService['db'];
+  let cookie: string;
+  let otherCookie: string;
+  let listingId: string;
+  let unmatchedId: string;
+  let docs: Record<string, string>;
+  const http = () => request(app.getHttpServer());
+
+  async function signedInUser(email: string): Promise<{ id: string; cookie: string }> {
+    const user = await db.user.create({ data: { email, passwordHash: '!test-only' } });
+    const token = newSessionToken();
+    await db.session.create({
+      data: { id: hashSessionToken(token), userId: user.id, expiresAt: new Date(Date.now() + 3_600_000) },
+    });
+    return { id: user.id, cookie: `${SESSION_COOKIE}=${token}` };
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+    db = app.get(PrismaService).db;
+    const me = await signedInUser('apply@example.com');
+    cookie = me.cookie;
+    otherCookie = (await signedInUser('apply-other@example.com')).cookie;
+
+    const profile = await db.applicantProfile.create({
+      data: { userId: me.id, displayName: 'Anna Beispiel', householdSize: 1, occupation: 'Lehrerin', moveInDate: new Date('2027-02-01') },
+    });
+    const doc = (kind: string) =>
+      db.document.create({
+        data: { profileId: profile.id, kind, filename: `${kind}.pdf`, mime: 'application/pdf', sizeBytes: 1, storageKey: kind, sha256: kind },
+      });
+    docs = { schufa: (await doc('schufa')).id, income: (await doc('income')).id, other: (await doc('other')).id };
+
+    const search = await db.search.create({ data: { userId: me.id, name: 'Freiburg', portals: ['wggesucht'] } });
+    const listing = (n: string) =>
+      db.listing.create({ data: { portal: 'wggesucht', externalId: `apply-${n}`, url: `https://www.wg-gesucht.de/${n}.html`, title: `Wohnung ${n}`, city: 'Freiburg' } });
+    listingId = (await listing('a')).id;
+    await db.listingMatch.create({ data: { searchId: search.id, listingId, decision: 'notify' } });
+    unmatchedId = (await listing('b')).id; // none of the user's searches checked it
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('without a session → 401', async () => {
+    await http().post('/api/applications/draft').send({ listingId }).expect(401);
+  });
+
+  it('creates a draft with the template message and the documents (not "other"), once per flat', async () => {
+    const { body } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId }).expect(200);
+    expect(body).toMatchObject({ listingId, listingTitle: 'Wohnung a', portal: 'wggesucht', mode: 'one_tap', status: 'draft' });
+    expect(body.message).toContain('„Wohnung a“ in Freiburg');
+    expect(body.message).toContain('Mein Name ist Anna Beispiel. Ich ziehe allein ein. Beruflich bin ich als Lehrerin tätig.');
+    expect(body.message).toContain('Ein Einzug wäre ab dem 01.02.2027 möglich.');
+    expect(body.message).toContain('Einkommensnachweise und SCHUFA-Auskunft');
+    expect(body.documentIds.toSorted()).toEqual([docs.schufa, docs.income].toSorted());
+
+    const again = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId }).expect(200);
+    expect(again.body.id).toBe(body.id);
+
+    const matches = await http().get('/api/matches').set('Cookie', cookie).expect(200);
+    expect(matches.body.find((m: { listingId: string }) => m.listingId === listingId).status).toBe('draft');
+  });
+
+  it('saves edits and the chosen documents; regenerate writes the template again', async () => {
+    const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+    const edited = await http()
+      .put(`/api/applications/${draft.id}`)
+      .set('Cookie', cookie)
+      .send({ message: '  Hallo, ich hätte Interesse.  ', documentIds: [docs.schufa] })
+      .expect(200);
+    expect(edited.body).toMatchObject({ message: 'Hallo, ich hätte Interesse.', documentIds: [docs.schufa] });
+
+    await http().put(`/api/applications/${draft.id}`).set('Cookie', cookie).send({ message: 'x'.repeat(1201), documentIds: [] }).expect(400);
+    await http().put(`/api/applications/${draft.id}`).set('Cookie', cookie).send({ message: '', documentIds: [] }).expect(400);
+
+    const fresh = await http().post(`/api/applications/${draft.id}/regenerate`).set('Cookie', cookie).send({}).expect(200);
+    expect(fresh.body.message).toContain('Folgende Unterlagen liegen bereit und sende ich Ihnen gern zu: SCHUFA-Auskunft.');
+    expect(fresh.body.documentIds).toEqual([docs.schufa]);
+
+    // With the documents ticked in the dialog right now.
+    const withIncome = await http()
+      .post(`/api/applications/${draft.id}/regenerate`)
+      .set('Cookie', cookie)
+      .send({ documentIds: [docs.income] })
+      .expect(200);
+    expect(withIncome.body).toMatchObject({ documentIds: [docs.income] });
+    expect(withIncome.body.message).toContain('gern zu: Einkommensnachweise.');
+  });
+
+  it('only drafts can be changed or discarded', async () => {
+    const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+    await db.application.update({ where: { id: draft.id }, data: { status: 'sent' } });
+    await http().put(`/api/applications/${draft.id}`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(409);
+    await http().delete(`/api/applications/${draft.id}`).set('Cookie', cookie).expect(409);
+
+    await db.application.update({ where: { id: draft.id }, data: { status: 'draft' } });
+    await http().delete(`/api/applications/${draft.id}`).set('Cookie', cookie).expect(204);
+    await http().get(`/api/applications/${draft.id}`).set('Cookie', cookie).expect(404);
+  });
+
+  it("no drafts for flats none of the user's searches found, and never for another user's", async () => {
+    await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId: unmatchedId }).expect(404);
+    await http().post('/api/applications/draft').set('Cookie', otherCookie).send({ listingId }).expect(404);
+
+    const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+    await http().get(`/api/applications/${draft.id}`).set('Cookie', otherCookie).expect(404);
+    await http().put(`/api/applications/${draft.id}`).set('Cookie', otherCookie).send({ message: 'x', documentIds: [] }).expect(404);
+    await http()
+      .put(`/api/applications/${draft.id}`)
+      .set('Cookie', cookie)
+      .send({ message: 'Hallo', documentIds: ['00000000-0000-4000-8000-000000000000'] })
+      .expect(422);
+  });
+});

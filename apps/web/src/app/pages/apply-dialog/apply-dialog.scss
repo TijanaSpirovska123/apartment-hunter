@@ -1,0 +1,42 @@
+.progress {
+  margin-bottom: 12px;
+}
+
+.message {
+  width: 100%;
+
+  textarea {
+    font: var(--mat-sys-body-medium);
+    line-height: 1.5;
+  }
+}
+
+.over {
+  color: var(--mat-sys-error);
+  font-weight: 600;
+}
+
+h3 {
+  margin: 16px 0 4px;
+  font: var(--mat-sys-title-small);
+}
+
+.documents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.info {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+
+mat-dialog-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.spacer {
+  flex: 1;
+}

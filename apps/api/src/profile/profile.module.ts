@@ -8,5 +8,6 @@ import { ProfileService } from './profile.service.js';
   imports: [AuthModule],
   controllers: [ProfileController],
   providers: [ProfileService, DocumentsService],
+  exports: [ProfileService],
 })
 export class ProfileModule {}

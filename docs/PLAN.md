@@ -249,7 +249,9 @@ One feature per prompt, in order. A feature is done only when its acceptance che
 
 ### Phase 4 — Applying
 
-- [ ] **F4.1 Message writer.** Claude Sonnet German message (≤ 1,200 chars); template fallback; editable before sending in one-tap mode.
+- [x] **F4.1 Message writer.** Claude Sonnet German message (≤ 1,200 chars); template fallback; editable before sending in one-tap mode.
+  - **No AI for now (owner's decision, 2026-11-23):** the German template is the normal path; a Claude-written message can be added later behind `ANTHROPIC_API_KEY`, like the scoring (F3.2).
+  - Built: `writeApplicationMessage` (`libs/shared/src/message.ts`, shared by api and the later appliers): greeting ("Guten Tag" for private landlords), the listing's title and town, name, household (size, other members with role), occupation, net household income, move-in date (or "flexibel"), non-smoker / no pets, the owner's about-text, the chosen documents by name (never links), request for a viewing, signature; ≤ 1,200 characters (the about-text is shortened first). API `/api/applications`: `POST draft {listingId}` (one per user and flat; only flats one of the user's searches checked; message from the template, all documents except "other" ticked), `GET :id`, `PUT :id {message, documentIds}`, `POST :id/regenerate {documentIds}`, `DELETE :id`; changes only while `draft` (409 otherwise); user-scoped. Web: Apply on the Matches page and in the bell opens a dialog with the editable message (character counter), document checkboxes, Reset to template, Discard, Save draft; Send stays disabled until F4.2/F4.3. Matches status `draft` ("Draft saved"); saving records Apply on the bell entry.
 - [ ] **F4.2 Applier framework.** `apply` jobs, per-portal concurrency 1, max 10 sends/hour, global kill switch, screenshots, `needs_user` on captcha/login wall/unknown form.
 - [ ] **F4.3 WG-Gesucht applier** (first portal allowed for auto mode).
 - [ ] **F4.4 ImmoScout24 applier**, one-tap only; attachments where the form offers them.

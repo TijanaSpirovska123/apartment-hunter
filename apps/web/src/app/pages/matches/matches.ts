@@ -6,9 +6,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { ApplyDialog, type ApplyDialogData, type ApplyDialogResult } from '../apply-dialog/apply-dialog';
 import { MatchesService, STATUS_LABELS, type Match, type MatchStatus } from '../../core/matches.service';
 import { NotificationsService, type NotificationAction } from '../../core/notifications.service';
 import { PORTAL_OPTIONS, SearchesService, type Search } from '../../core/searches.service';
@@ -37,6 +40,7 @@ export class MatchesPage implements OnInit {
   private readonly bell = inject(NotificationsService);
   private readonly searchesApi = inject(SearchesService);
   private readonly snack = inject(MatSnackBar);
+  private readonly dialog = inject(MatDialog);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -94,7 +98,35 @@ export class MatchesPage implements OnInit {
   }
 
   protected statusIcon(status: MatchStatus): string {
-    return { new: 'fiber_new', seen: 'visibility', opened: 'open_in_new', skipped: 'visibility_off', applied: 'send', filtered: 'filter_alt_off' }[status];
+    return {
+      new: 'fiber_new',
+      seen: 'visibility',
+      opened: 'open_in_new',
+      skipped: 'visibility_off',
+      draft: 'edit_note',
+      applied: 'send',
+      filtered: 'filter_alt_off',
+    }[status];
+  }
+
+  /** F4.1: the application draft (template message + documents) in a dialog. */
+  async apply(m: Match): Promise<void> {
+    const ref = this.dialog.open<ApplyDialog, ApplyDialogData, ApplyDialogResult>(ApplyDialog, {
+      data: { listingId: m.listingId, title: m.title },
+      width: '720px',
+      maxWidth: '95vw',
+    });
+    const result = await firstValueFrom(ref.afterClosed());
+    if (result === undefined) {
+      if (m.status !== 'draft' && m.status !== 'applied') await this.load(); // opening it created the draft
+      return;
+    }
+    if (result === 'discarded') {
+      await this.load(); // back to its status before the draft
+      return;
+    }
+    if (m.notificationId && m.status !== 'draft') await this.bell.act(m.notificationId, 'apply').catch(() => undefined);
+    this.matches.update((list) => list.map((x) => (x.listingId === m.listingId ? { ...x, status: 'draft' } : x)));
   }
 
   /** Opens the flat on the portal and records it (also marks its bell entry read). */
