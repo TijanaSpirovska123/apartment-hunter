@@ -91,7 +91,7 @@ describe('ingest (database)', () => {
     const result = await ingestListings(db, boss, [listing(2), listing(4), listing(4), listing(3)], { searchId, crawlRunId });
     expect(result.found).toBe(3);
     expect(result.newIds).toHaveLength(1);
-    expect(await db.listing.count()).toBe(4);
+    expect(await db.listing.count({ where: { externalId: { startsWith: 'ext-' } } })).toBe(4); // other files share the DB
   });
 
   it('the same external id on another portal is a different listing', async () => {

@@ -8,7 +8,7 @@ A single-user (owner only, for now) app that watches German rental portals (Immo
 ## Stack
 - pnpm monorepo: `apps/web` (Angular 19+, Angular Material, dark theme, teal #1ca698, 16px radius), `apps/api` (NestJS), `apps/worker` (Node + Playwright + pg-boss), `libs/shared` (types).
 - PostgreSQL 16 + Prisma. pg-boss for jobs/cron (no Redis).
-- Claude API: Haiku for match scoring, Sonnet for German application messages.
+- Claude API: Haiku for match scoring, Sonnet for German application messages. **Optional** (owner's decision, 2026-11-19): without `ANTHROPIC_API_KEY` everything must still work (passed matches notified unscored, template messages).
 - Notifications: in-app only (`notifications` table + bell in the Angular toolbar). E-mail-alert ingest (F2.5) dropped, so Immowelt/Immonet are not covered for now.
 
 ## Ground rules (must follow)

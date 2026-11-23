@@ -30,7 +30,7 @@ describe('matcher (database)', () => {
     return newIds[0]!;
   };
   const matches = (listingId: string) =>
-    db.listingMatch.findMany({ where: { listingId }, orderBy: { searchId: 'asc' }, select: { searchId: true, decision: true, reasons: true } });
+    db.listingMatch.findMany({ where: { listingId }, orderBy: { searchId: 'asc' }, select: { searchId: true, decision: true, score: true, reasons: true } });
 
   beforeAll(async () => {
     db = createPrismaClient();
@@ -57,11 +57,11 @@ describe('matcher (database)', () => {
   it('checks a new listing against every active search on its portal, not only the one that found it', async () => {
     const id = await store({ externalId: 'm-1' });
     const outcome = await matchListing(db, id);
-    expect(outcome).toEqual({ passed: [freiburg], skipped: [emmendingen] });
+    expect(outcome).toEqual({ passed: [freiburg], skipped: [emmendingen], notify: [freiburg] }); // no AI scorer: notified
 
     const rows = await matches(id);
     expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.searchId === freiburg)).toMatchObject({ decision: null, reasons: { hardFilter: [] } });
+    expect(rows.find((r) => r.searchId === freiburg)).toMatchObject({ decision: 'notify', score: null, reasons: { hardFilter: [] } });
     expect(rows.find((r) => r.searchId === emmendingen)).toMatchObject({
       decision: 'skip',
       reasons: { hardFilter: ['postcode 79102 outside the area'] },
@@ -87,6 +87,6 @@ describe('matcher (database)', () => {
   });
 
   it('a listing removed by the cleanup meanwhile is ignored', async () => {
-    expect(await matchListing(db, '00000000-0000-4000-8000-000000000000')).toEqual({ passed: [], skipped: [] });
+    expect(await matchListing(db, '00000000-0000-4000-8000-000000000000')).toEqual({ passed: [], skipped: [], notify: [] });
   });
 });

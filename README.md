@@ -9,7 +9,7 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 | --- | --- |
 | `apps/web` | Angular 22 + Angular Material (dark, teal `#1ca698`, 16px radius) — http://localhost:4280 |
 | `apps/api` | NestJS 12 (ESM) — http://localhost:3000/api, proxied from the web app at `/api` |
-| `apps/worker` | Node + Playwright + pg-boss: crawl scheduler (F2.1) for every active search, stores listings and queues a `match` job per new one (F2.2), pauses a blocked portal for 30 min (F2.4), checks each new listing against every active search's hard filters and skips swap offers, short-term lets and wanted ads (F3.1), nightly cleanup of data older than 5 days (F2.6); `[scheduler]` / `[crawl]` / `[match]` / `[blocks]` / `[cleanup]` lines in the `pnpm dev` log |
+| `apps/worker` | Node + Playwright + pg-boss: crawl scheduler (F2.1) for every active search, stores listings and queues a `match` job per new one (F2.2), pauses a blocked portal for 30 min (F2.4), checks each new listing against every active search's hard filters and skips swap offers, short-term lets and wanted ads (F3.1), marks the rest "notify", scored by Claude Haiku against the search's wishes only when `ANTHROPIC_API_KEY` is set (F3.2, optional), nightly cleanup of data older than 5 days (F2.6); `[scheduler]` / `[crawl]` / `[match]` / `[score]` / `[blocks]` / `[cleanup]` lines in the `pnpm dev` log |
 | `libs/shared` | `@apartment-hunter/shared` — TypeScript types used by api and worker |
 | `libs/db` | `@apartment-hunter/db` — Prisma 7 schema, migrations, seed and `createPrismaClient()` for api and worker |
 
@@ -50,6 +50,7 @@ pnpm --filter @apartment-hunter/worker exec playwright install chromium   # only
 | `pnpm soak [--hours 24]` | F0.4 soak test: every spike URL every 5 min ± 30 s, one portal at a time; log in `apps/worker/.spike/soak-*.jsonl`. Blocked portal → paused 60 min, dropped after 3 blocks |
 | `pnpm soak --report <file>` | Summarise a soak log as a markdown table (success rate, blocks, new listings) |
 | `pnpm portal-login <portal>` | F1.5: needs `pnpm dev` running. Asks for your app e-mail + password (hidden), opens a visible browser on the portal and fills in the username saved on the Portals page; you type the password and log in by hand (captchas too), press Enter, and the portal's cookies are stored encrypted for your account. Set `AH_EMAIL` to skip the e-mail prompt, `--api=<url>` or `API_URL` for another API |
+| `pnpm score-check "<search name>"` | F3.2 acceptance check: shows 10 recent listings for the search, asks for your 3 favourites, scores all 10 with Claude Haiku and prints PASS when the favourites rank in the top 4. Needs `ANTHROPIC_API_KEY` in `.env`; changes nothing in the database |
 
 ### Spike search URLs
 
