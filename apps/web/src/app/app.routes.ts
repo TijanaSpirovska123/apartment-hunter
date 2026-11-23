@@ -45,6 +45,12 @@ export const routes: Routes = [
     title: 'Portal accounts · Apartment Hunter',
   },
   {
+    path: 'matches',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/matches/matches').then((m) => m.MatchesPage),
+    title: 'Matches · Apartment Hunter',
+  },
+  {
     path: 'notifications',
     canActivate: [signedInGuard],
     loadComponent: () => import('./pages/notifications/notifications').then((m) => m.NotificationsPage),

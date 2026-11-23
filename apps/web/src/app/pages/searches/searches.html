@@ -43,7 +43,10 @@
           <dt>Last crawl</dt>
           <dd class="last-crawl">{{ search.lastCrawlAt ? (search.lastCrawlAt | date: 'dd.MM.yyyy HH:mm') : 'Not yet' }}</dd>
         </div>
-        <div><dt>Matches</dt><dd class="match-count">{{ search.matchCount }}</dd></div>
+        <div>
+          <dt>Matches</dt>
+          <dd><a class="match-count" routerLink="/matches" [queryParams]="{ search: search.id }">{{ search.matchCount }}</a></dd>
+        </div>
         <div><dt>Apply</dt><dd>{{ search.autoApply ? 'Auto, score ≥ ' + search.minScore : 'One-tap' }}</dd></div>
       </dl>
     </mat-card-content>

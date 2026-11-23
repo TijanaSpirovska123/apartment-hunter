@@ -1,0 +1,104 @@
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<div class="head">
+  <h1>Matches</h1>
+  <div class="filters">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="search-filter">
+      <mat-label>Search</mat-label>
+      <mat-select [value]="searchId()" (valueChange)="setSearch($event)">
+        <mat-option [value]="null">All searches</mat-option>
+        @for (s of searches(); track s.id) {
+          <mat-option [value]="s.id">{{ s.name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+    <mat-slide-toggle [checked]="includeFiltered()" (change)="setIncludeFiltered($event.checked)">
+      Show filtered-out flats
+    </mat-slide-toggle>
+  </div>
+</div>
+
+@if (!loading() && matches().length === 0) {
+  <p class="empty">
+    @if (includeFiltered()) {
+      No flats checked yet. They appear here once a crawl finds new ones.
+    } @else {
+      No matches yet. Flats that pass one of your searches appear here (and in the bell). Turn on
+      “Show filtered-out flats” to see what was checked and why it was skipped.
+    }
+  </p>
+}
+
+<ul class="list">
+  @for (m of matches(); track m.listingId) {
+    <li class="match" [class.dim]="m.status === 'skipped' || m.status === 'filtered'">
+      @if (m.imageUrl) {
+        <img class="photo" [src]="m.imageUrl" alt="" loading="lazy" referrerpolicy="no-referrer" />
+      } @else {
+        <div class="photo placeholder"><mat-icon>home</mat-icon></div>
+      }
+
+      <div class="content">
+        <div class="title-row">
+          <span class="title">{{ m.title }}</span>
+          @if (m.score != null) {
+            <span class="score" matTooltip="Best AI score over your searches">{{ m.score }}</span>
+          }
+        </div>
+
+        <div class="facts">
+          @if (rent(m); as r) {
+            <span class="rent">{{ r }}</span>
+          }
+          @if (m.m2 != null) {
+            <span>{{ de(m.m2) }} m²</span>
+          }
+          @if (m.rooms != null) {
+            <span>{{ de(m.rooms) }} rooms</span>
+          }
+          @if (town(m); as t) {
+            <span>{{ t }}</span>
+          }
+          <span class="portal">{{ portalName(m.portal) }}</span>
+        </div>
+
+        <ul class="searches">
+          @for (s of m.searches; track s.searchId) {
+            <li [class.passed]="notified(s.decision)">
+              <mat-icon class="decision">{{ notified(s.decision) ? 'check_circle' : s.decision === null ? 'hourglass_empty' : 'block' }}</mat-icon>
+              <span class="search-name">{{ s.score != null ? s.searchName + " · " + s.score + "/100" : s.searchName }}:</span>
+              <span class="reason">{{ s.reason ?? (s.decision === null ? 'being checked…' : '—') }}</span>
+            </li>
+          }
+        </ul>
+
+        <div class="footer">
+          <span class="status" [class]="'status-' + m.status">
+            <mat-icon>{{ statusIcon(m.status) }}</mat-icon>
+            {{ statusLabels[m.status] }}
+          </span>
+          <span class="seen">found {{ m.firstSeenAt | date: 'd MMM, HH:mm' }}</span>
+          <span class="spacer"></span>
+          <button mat-flat-button type="button" (click)="open(m)">
+            <mat-icon>open_in_new</mat-icon>
+            Open
+          </button>
+          @if (m.notificationId) {
+            <span matTooltip="Applying from the app comes in a later step (Phase 4)">
+              <button mat-stroked-button type="button" disabled>
+                <mat-icon>send</mat-icon>
+                Apply
+              </button>
+            </span>
+            <button mat-button type="button" (click)="skip(m)" [disabled]="m.status === 'skipped' || m.status === 'applied'">
+              <mat-icon>visibility_off</mat-icon>
+              Skip
+            </button>
+          }
+        </div>
+      </div>
+    </li>
+  }
+</ul>
