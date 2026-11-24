@@ -21,13 +21,6 @@ const freiburgArea = {
   areaZips: ['79312', '79211', '79098', '79098'],
   description: 'Balkon, ruhig, nahe S-Bahn',
   portals: ['immoscout24', 'wggesucht'],
-  portalSearchUrls: {
-    immoscout24: ['https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99591;7.85222;20.0'],
-    wggesucht: [
-      'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html',
-      'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html',
-    ],
-  },
   checkInterval: '4min',
   autoApply: false,
   minScore: 70,
@@ -86,9 +79,10 @@ describe('searches (e2e)', () => {
     const updated = await http()
       .put(`/api/searches/${id}`)
       .set('Cookie', cookie)
-      .send({ ...freiburgArea, checkInterval: 'hourly', maxRentEur: null, portals: ['wggesucht'], portalSearchUrls: { wggesucht: [] } })
+      .send({ ...freiburgArea, checkInterval: 'hourly', maxRentEur: null, portals: ['wggesucht'] })
       .expect(200);
-    expect(updated.body).toMatchObject({ checkInterval: 'hourly', maxRentEur: null, portals: ['wggesucht'], portalSearchUrls: {} });
+    expect(updated.body).toMatchObject({ checkInterval: 'hourly', maxRentEur: null, portals: ['wggesucht'] });
+    expect(updated.body).not.toHaveProperty('portalSearchUrls'); // F1.6: URLs are on the Portals page
 
     const paused = await http().patch(`/api/searches/${id}/active`).set('Cookie', cookie).send({ active: false }).expect(200);
     expect(paused.body.active).toBe(false);
@@ -134,8 +128,6 @@ describe('searches (e2e)', () => {
     ['unknown interval', { checkInterval: '1min' }],
     ['no portal', { portals: [] }],
     ['unknown portal', { portals: ['craigslist'] }],
-    ['URL on another site', { portalSearchUrls: { immoscout24: ['https://www.kleinanzeigen.de/s-wohnung-mieten/freiburg/c203l9364r20'] } }],
-    ['URL for a portal that is not selected', { portalSearchUrls: { kleinanzeigen: ['https://www.kleinanzeigen.de/s-wohnung-mieten/freiburg/c203l9364r20'] } }],
     ['bad postcode', { areaZips: ['7909'] }],
     ['score over 100', { minScore: 101 }],
   ])('rejects %s with 400', async (_, change) => {

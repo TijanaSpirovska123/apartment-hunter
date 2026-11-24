@@ -8,6 +8,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { RouterLink } from '@angular/router';
+import { PortalUrlsService } from '../../core/portal-urls.service';
 import {
   CHECK_INTERVAL_OPTIONS,
   PORTAL_OPTIONS,
@@ -35,11 +36,18 @@ import {
 export class SearchesPage implements OnInit {
   private readonly api = inject(SearchesService);
   private readonly snack = inject(MatSnackBar);
+  private readonly portalUrls = inject(PortalUrlsService);
 
   protected readonly searches = signal<Search[]>([]);
   protected readonly loading = signal(true);
+  /** F1.6: URLs per crawled portal on the Portals page (Immowelt is not listed: never crawled). */
+  protected readonly urlCounts = signal<Partial<Record<Portal, number>>>({});
 
   async ngOnInit(): Promise<void> {
+    this.portalUrls.list().then(
+      (lists) => this.urlCounts.set(Object.fromEntries(lists.map((l) => [l.portal, l.urls.length]))),
+      () => undefined,
+    );
     try {
       this.searches.set(await this.api.list());
     } catch {
@@ -80,8 +88,9 @@ export class SearchesPage implements OnInit {
 
   /** Portals that would have nothing to crawl, as "WG-Gesucht, Kleinanzeigen" ('' when none). */
   protected portalsWithoutUrl(search: Search): string {
+    const counts = this.urlCounts();
     return search.portals
-      .filter((p) => !search.portalSearchUrls[p]?.length)
+      .filter((p) => counts[p] === 0)
       .map((p) => this.portalLabel(p))
       .join(', ');
   }

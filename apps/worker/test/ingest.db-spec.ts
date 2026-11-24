@@ -52,13 +52,13 @@ describe('ingest (database)', () => {
   });
 
   it('stores new listings and queues one match job per new row', async () => {
-    const result = await ingestListings(db, boss, [listing(1), listing(2), listing(3)], { searchId, crawlRunId });
+    const result = await ingestListings(db, boss, [listing(1), listing(2), listing(3)], { crawlRunId });
     expect(result.found).toBe(3);
     expect(result.newIds).toHaveLength(3);
 
     const jobs = await matchJobs();
     expect(jobs.map((j) => j.data.listingId).sort()).toEqual([...result.newIds].sort());
-    expect(jobs[0]?.data).toMatchObject({ searchId, crawlRunId });
+    expect(jobs[0]?.data).toEqual({ listingId: expect.any(String), crawlRunId });
 
     const stored = await db.listing.findFirstOrThrow({ where: { portal: 'wggesucht', externalId: 'ext-1' } });
     expect(stored).toMatchObject({
@@ -78,7 +78,7 @@ describe('ingest (database)', () => {
     const before = await db.listing.findFirstOrThrow({ where: { externalId: 'ext-1' } });
     const jobsBefore = (await matchJobs()).length;
 
-    const again = await ingestListings(db, boss, [listing(1), listing(2), listing(3)], { searchId, crawlRunId });
+    const again = await ingestListings(db, boss, [listing(1), listing(2), listing(3)], { crawlRunId });
     expect(again).toEqual({ found: 3, newIds: [] });
     expect((await matchJobs()).length).toBe(jobsBefore);
 
@@ -89,30 +89,30 @@ describe('ingest (database)', () => {
   });
 
   it('only the unseen listing of a mixed crawl is new; duplicates inside one crawl count once', async () => {
-    const result = await ingestListings(db, boss, [listing(2), listing(4), listing(4), listing(3)], { searchId, crawlRunId });
+    const result = await ingestListings(db, boss, [listing(2), listing(4), listing(4), listing(3)], { crawlRunId });
     expect(result.found).toBe(3);
     expect(result.newIds).toHaveLength(1);
     expect(await db.listing.count({ where: { externalId: { startsWith: 'ext-' } } })).toBe(4); // other files share the DB
   });
 
   it('the same external id on another portal is a different listing', async () => {
-    const result = await ingestListings(db, boss, [listing(1, { portal: 'kleinanzeigen' })], { searchId, crawlRunId });
+    const result = await ingestListings(db, boss, [listing(1, { portal: 'kleinanzeigen' })], { crawlRunId });
     expect(result.newIds).toHaveLength(1);
   });
 
   it('stores listings with missing facts (no fingerprint)', async () => {
     const bare: NormalizedListing = { portal: 'immoscout24', externalId: 'bare', url: 'https://www.immobilienscout24.de/expose/1', title: 'Wohnung' };
-    expect((await ingestListings(db, boss, [bare], { searchId, crawlRunId })).newIds).toHaveLength(1);
+    expect((await ingestListings(db, boss, [bare], { crawlRunId })).newIds).toHaveLength(1);
     const stored = await db.listing.findFirstOrThrow({ where: { externalId: 'bare' } });
     expect(stored).toMatchObject({ fingerprint: null, m2: null, imageUrls: [], raw: null });
   });
 
   it('rolls the listings back when the match job cannot be queued, so they stay "new"', async () => {
     const failing = { send: async () => Promise.reject(new Error('queue down')) } as unknown as PgBoss;
-    await expect(ingestListings(db, failing, [listing(99)], { searchId, crawlRunId })).rejects.toThrow('queue down');
+    await expect(ingestListings(db, failing, [listing(99)], { crawlRunId })).rejects.toThrow('queue down');
     expect(await db.listing.count({ where: { externalId: 'ext-99' } })).toBe(0);
 
-    const retry = await ingestListings(db, boss, [listing(99)], { searchId, crawlRunId });
+    const retry = await ingestListings(db, boss, [listing(99)], { crawlRunId });
     expect(retry.newIds).toHaveLength(1);
   });
 });

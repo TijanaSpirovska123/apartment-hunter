@@ -1,4 +1,4 @@
-import { CHECK_INTERVALS, isPortalSearchUrl, PORTALS, type Portal } from '@apartment-hunter/shared';
+import { CHECK_INTERVALS, PORTALS } from '@apartment-hunter/shared';
 import { z } from 'zod';
 
 const bound = (schema: z.ZodNumber) => schema.nullable();
@@ -23,10 +23,6 @@ export const searchSchema = z
       .nullable()
       .transform((v) => (v === '' ? null : v)),
     portals: z.array(z.enum(PORTALS)).min(1).max(PORTALS.length),
-    portalSearchUrls: z.partialRecord(
-      z.enum(PORTALS),
-      z.array(z.string().trim().min(1).max(2000)).max(10),
-    ),
     checkInterval: z.enum(CHECK_INTERVALS),
     autoApply: z.boolean(),
     minScore: z.int().min(0).max(100),
@@ -46,30 +42,12 @@ export const searchSchema = z
     if (new Set(s.portals).size !== s.portals.length) {
       ctx.addIssue({ code: 'custom', path: ['portals'], message: 'each portal only once' });
     }
-    for (const [portal, urls] of Object.entries(s.portalSearchUrls) as [Portal, string[]][]) {
-      if (!s.portals.includes(portal)) {
-        ctx.addIssue({ code: 'custom', path: ['portalSearchUrls', portal], message: `${portal} is not selected` });
-      }
-      urls.forEach((url, i) => {
-        if (!isPortalSearchUrl(portal, url)) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['portalSearchUrls', portal, i],
-            message: `not a ${portal} search URL`,
-          });
-        }
-      });
-    }
   })
   .transform((s) => ({
     ...s,
     portals: [...s.portals],
     areaPlaces: [...new Set(s.areaPlaces)],
     areaZips: [...new Set(s.areaZips)].sort(),
-    // Empty URL lists are dropped, so `{ wggesucht: [] }` and `{}` store the same thing.
-    portalSearchUrls: Object.fromEntries(
-      Object.entries(s.portalSearchUrls).filter(([, urls]) => urls && urls.length > 0),
-    ) as Partial<Record<Portal, string[]>>,
   }));
 
 export const activeSchema = z.object({ active: z.boolean() });

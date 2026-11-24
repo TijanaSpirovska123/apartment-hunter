@@ -2,8 +2,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
-  FormArray,
-  FormControl,
   NonNullableFormBuilder,
   ReactiveFormsModule,
   Validators,
@@ -22,10 +20,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { PortalUrlsService } from '../../core/portal-urls.service';
 import {
   AREA_TOWNS,
   CHECK_INTERVAL_OPTIONS,
-  isPortalSearchUrl,
   PORTAL_OPTIONS,
   SearchesService,
   type CheckInterval,
@@ -56,13 +54,6 @@ const zipsValidator: ValidatorFn = (c) => {
   const bad = parseZips(c.value ?? '').filter((z) => !ZIP.test(z));
   return bad.length ? { zips: bad.join(', ') } : null;
 };
-
-const portalUrlValidator =
-  (portal: Portal): ValidatorFn =>
-  (c) => {
-    const v = (c.value ?? '').trim();
-    return v === '' || isPortalSearchUrl(portal, v) ? null : { portalUrl: true };
-  };
 
 /** Each "from" must not be above its "to". */
 const rangesValidator: ValidatorFn = (group: AbstractControl): ValidationErrors | null => {
@@ -105,6 +96,7 @@ export class SearchEditPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly portalUrls = inject(PortalUrlsService);
 
   protected readonly towns = AREA_TOWNS;
   protected readonly portalOptions = PORTAL_OPTIONS;
@@ -134,12 +126,14 @@ export class SearchEditPage implements OnInit {
     { validators: [rangesValidator] },
   );
 
-  /** One list of URL fields per portal; only the selected portals are shown and saved. */
-  protected readonly urls = Object.fromEntries(
-    PORTAL_OPTIONS.map((p) => [p.value, new FormArray<FormControl<string>>([])]),
-  ) as Record<Portal, FormArray<FormControl<string>>>;
+  /** F1.6: how many search URLs each portal has on the Portals page (null while loading or for Immowelt). */
+  protected readonly urlCounts = signal<Partial<Record<Portal, number>>>({});
 
   async ngOnInit(): Promise<void> {
+    this.portalUrls.list().then(
+      (lists) => this.urlCounts.set(Object.fromEntries(lists.map((l) => [l.portal, l.urls.length]))),
+      () => undefined,
+    );
     this.form.controls.areaPlaces.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((towns) => {
@@ -169,19 +163,10 @@ export class SearchEditPage implements OnInit {
     const current = this.form.controls.portals.value.filter((p) => p !== portal);
     this.form.controls.portals.setValue(on ? [...current, portal] : current);
     this.form.controls.portals.markAsTouched();
-    if (on && this.urls[portal].length === 0) this.addUrl(portal);
-  }
-
-  protected addUrl(portal: Portal, value = ''): void {
-    this.urls[portal].push(this.fb.control(value, [Validators.maxLength(2000), portalUrlValidator(portal)]));
-  }
-
-  protected removeUrl(portal: Portal, index: number): void {
-    this.urls[portal].removeAt(index);
   }
 
   protected invalid(): boolean {
-    return this.form.invalid || this.form.controls.portals.value.some((p) => this.urls[p]?.invalid);
+    return this.form.invalid;
   }
 
   protected rangeError(field: 'maxRooms' | 'maxM2' | 'maxRentEur'): boolean {
@@ -210,11 +195,6 @@ export class SearchEditPage implements OnInit {
 
   private toInput(): SearchInput {
     const v = this.form.getRawValue();
-    const portalSearchUrls: SearchInput['portalSearchUrls'] = {};
-    for (const portal of v.portals) {
-      const list = (this.urls[portal]?.getRawValue() ?? []).map((u) => u.trim()).filter(Boolean);
-      if (list.length) portalSearchUrls[portal] = [...new Set(list)];
-    }
     return {
       name: v.name.trim(),
       active: v.active,
@@ -228,7 +208,6 @@ export class SearchEditPage implements OnInit {
       areaZips: [...new Set(parseZips(v.areaZips))].sort(),
       description: v.description.trim() || null,
       portals: v.portals,
-      portalSearchUrls,
       checkInterval: v.checkInterval,
       autoApply: v.autoApply,
       minScore: v.minScore,
@@ -257,10 +236,6 @@ export class SearchEditPage implements OnInit {
       // The stored postcodes win over the ones the town list would fill in.
       { emitEvent: false },
     );
-    for (const portal of Object.keys(this.urls) as Portal[]) {
-      this.urls[portal].clear();
-      for (const url of search.portalSearchUrls[portal] ?? []) this.addUrl(portal, url);
-    }
   }
 
   private toast(message: string): void {

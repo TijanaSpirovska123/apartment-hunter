@@ -20,7 +20,6 @@ const search: Search = {
   areaZips: ['79098', '79211'],
   description: 'Balkon',
   portals: ['immoscout24', 'wggesucht'],
-  portalSearchUrls: { immoscout24: ['https://www.immobilienscout24.de/Suche/x'] },
   checkInterval: '4min',
   autoApply: false,
   minScore: 70,
@@ -28,6 +27,12 @@ const search: Search = {
   lastCrawlAt: '2026-11-16T09:04:00Z',
   matchCount: 3,
 };
+
+const portalUrls = [
+  { portal: 'immoscout24', urls: ['https://www.immobilienscout24.de/Suche/x'], defaults: [] },
+  { portal: 'kleinanzeigen', urls: [], defaults: [] },
+  { portal: 'wggesucht', urls: [], defaults: [] },
+];
 
 describe('SearchesPage', () => {
   let http: HttpTestingController;
@@ -44,6 +49,7 @@ describe('SearchesPage', () => {
     const fixture = TestBed.createComponent(SearchesPage);
     fixture.detectChanges();
     http.expectOne('/api/searches').flush(searches);
+    http.expectOne('/api/portal-urls').flush(portalUrls);
     await new Promise((resolve) => setTimeout(resolve));
     await fixture.whenStable();
     fixture.detectChanges();

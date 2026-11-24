@@ -3,10 +3,11 @@
 }
 
 <header class="head">
-  <h1>Portal accounts</h1>
+  <h1>Portals</h1>
   <p class="muted">
-    Create each account yourself on the portal; the app never signs up for you. Passwords and logins are stored
-    encrypted and are never shown again.
+    The search URLs the app reads on each portal, shared by all your searches: each search's own area, rent, rooms
+    and m² decide what you are notified about. Create accounts yourself on the portal; the app never signs up for
+    you. Passwords and logins are stored encrypted and are never shown again.
   </p>
 </header>
 
@@ -42,10 +43,55 @@
           {{ portal.host }}
         }
       </mat-card-subtitle>
-      <span class="status" [class]="'status status-' + status(portal.value)">{{ statusLabel(portal.value) }}</span>
+      @if (portal.account !== false) {
+        <span class="status" [class]="'status status-' + status(portal.value)">{{ statusLabel(portal.value) }}</span>
+      }
     </mat-card-header>
 
     <mat-card-content>
+      @if (urls()[portal.value]; as list) {
+        <section class="urls">
+          <h3>Search URLs</h3>
+          <p class="muted hint">{{ portal.hint }} Sorted by newest. Swap offers and short-term sublets are never notified.</p>
+          <mat-form-field appearance="outline" class="url-list">
+            <mat-label>One URL per line</mat-label>
+            <textarea
+              matInput
+              cdkTextareaAutosize
+              cdkAutosizeMinRows="2"
+              [formControl]="urlForms[portal.value]"
+              [placeholder]="'https://www.' + portal.host + '/…'"
+              spellcheck="false"
+            ></textarea>
+            @if (urlForms[portal.value].hasError('wrongSite')) {
+              <mat-error>Every line must be a link on {{ portal.host }}.</mat-error>
+            } @else if (urlForms[portal.value].hasError('tooMany')) {
+              <mat-error>At most {{ maxUrls }} URLs.</mat-error>
+            } @else if (list.urls.length === 0) {
+              <mat-hint>No URL: nothing is read on {{ portal.label }}.</mat-hint>
+            }
+          </mat-form-field>
+          <div class="url-actions">
+            @if (missingDefaults(portal.value) > 0) {
+              <button mat-button type="button" (click)="addDefaults(portal.value)" [disabled]="busy() === portal.value">
+                <mat-icon>playlist_add</mat-icon> Add default URLs ({{ missingDefaults(portal.value) }})
+              </button>
+            }
+            <button
+              mat-flat-button
+              type="button"
+              (click)="saveUrls(portal.value)"
+              [disabled]="busy() === portal.value || urlForms[portal.value].pristine"
+            >
+              Save URLs
+            </button>
+          </div>
+        </section>
+      } @else if (!loading() && portal.account !== false) {
+        <p class="muted hint">{{ portal.hint }}</p>
+      }
+
+      @if (portal.account !== false) {
       <form class="grid" [formGroup]="forms[portal.value]" (ngSubmit)="save(portal.value)" autocomplete="off">
         <mat-form-field appearance="outline">
           <mat-label>Username or e-mail</mat-label>
@@ -82,9 +128,12 @@
         }
         <code>pnpm portal-login {{ portal.value }}</code>
       </div>
+      } @else {
+        <p class="muted">No login needed: the flats link to their own sites, where you apply by hand.</p>
+      }
     </mat-card-content>
 
-    @if (account) {
+    @if (account && portal.account !== false) {
       <mat-card-actions align="end">
         @if (account.hasSession) {
           <button mat-button type="button" (click)="forgetSession(portal.value)"><mat-icon>logout</mat-icon> Forget login</button>

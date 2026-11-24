@@ -45,20 +45,20 @@ describe('baseline (database)', () => {
   it('a baseline ingest stores the listings but queues no match job', async () => {
     const before = await matchJobCount();
     const crawlRunId = (await run('running', NOW)).id;
-    const result = await ingestListings(db, boss, [listing(1), listing(2)], { searchId, crawlRunId, baseline: true });
+    const result = await ingestListings(db, boss, [listing(1), listing(2)], { crawlRunId, baseline: true });
     expect(result.newIds).toHaveLength(2);
     expect(await db.listing.count({ where: { externalId: { startsWith: 'baseline-' } } })).toBe(2);
     expect(await matchJobCount()).toBe(before);
 
     // The listing that appears after the baseline is new and does get its match job.
-    const next = await ingestListings(db, boss, [listing(1), listing(2), listing(3)], { searchId, crawlRunId });
+    const next = await ingestListings(db, boss, [listing(1), listing(2), listing(3)], { crawlRunId });
     expect(next.newIds).toHaveLength(1);
     expect(await matchJobCount()).toBe(before + 1);
   });
 
   it('first crawl of a URL is a baseline; after a successful crawl it is not', async () => {
     await db.crawlRun.deleteMany({ where: { searchId } });
-    const target = { searchId, portal: 'wggesucht', url: URL_A };
+    const target = { portal: 'wggesucht', url: URL_A };
     expect(await isBaselineCrawl(db, target, NOW)).toBe(true);
     await run('ok', hoursAgo(1));
     expect(await isBaselineCrawl(db, target, NOW)).toBe(false);
@@ -69,22 +69,31 @@ describe('baseline (database)', () => {
     await run('blocked', hoursAgo(1));
     await run('error', hoursAgo(0.5));
     await run('running', hoursAgo(0.1));
-    expect(await isBaselineCrawl(db, { searchId, portal: 'wggesucht', url: URL_A }, NOW)).toBe(true);
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_A }, NOW)).toBe(true);
     await run('empty', hoursAgo(0.05)); // an empty result page is a successful crawl
-    expect(await isBaselineCrawl(db, { searchId, portal: 'wggesucht', url: URL_A }, NOW)).toBe(false);
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_A }, NOW)).toBe(false);
   });
 
   it('is per URL: a town URL added later starts with its own baseline', async () => {
     await db.crawlRun.deleteMany({ where: { searchId } });
     await run('ok', hoursAgo(1), URL_A);
-    expect(await isBaselineCrawl(db, { searchId, portal: 'wggesucht', url: URL_B }, NOW)).toBe(true);
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_B }, NOW)).toBe(true);
+  });
+
+  it('F1.6: runs of portal URLs (no search) and older runs of a search both count', async () => {
+    await db.crawlRun.deleteMany({ where: { searchUrl: URL_A } });
+    await db.crawlRun.create({ data: { portal: 'wggesucht', searchUrl: URL_A, status: 'ok', startedAt: hoursAgo(1) } });
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_A }, NOW)).toBe(false);
+    await db.crawlRun.deleteMany({ where: { searchUrl: URL_A } });
+    await run('ok', hoursAgo(1)); // made by a search before F1.6
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_A }, NOW)).toBe(false);
   });
 
   it('after more than 24 h without a successful crawl (long pause) it starts over', async () => {
     await db.crawlRun.deleteMany({ where: { searchId } });
     await run('ok', hoursAgo(30));
-    expect(await isBaselineCrawl(db, { searchId, portal: 'wggesucht', url: URL_A }, NOW)).toBe(true);
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_A }, NOW)).toBe(true);
     await run('ok', hoursAgo(10)); // laptop off overnight: still within 24 h
-    expect(await isBaselineCrawl(db, { searchId, portal: 'wggesucht', url: URL_A }, NOW)).toBe(false);
+    expect(await isBaselineCrawl(db, { portal: 'wggesucht', url: URL_A }, NOW)).toBe(false);
   });
 });

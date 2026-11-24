@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { CheckInterval, Portal } from '@apartment-hunter/shared';
 import { PrismaService } from '../prisma.service.js';
 
-/** What the owner edits. Every bound is optional; `portalSearchUrls` only has keys for chosen portals. */
+/** What the owner edits. Every bound is optional. The portals' URLs are on the Portals page (F1.6). */
 export interface SearchInput {
   name: string;
   active: boolean;
@@ -16,7 +16,6 @@ export interface SearchInput {
   areaZips: string[];
   description: string | null;
   portals: Portal[];
-  portalSearchUrls: Partial<Record<Portal, string[]>>;
   checkInterval: CheckInterval;
   autoApply: boolean;
   minScore: number;
@@ -111,7 +110,6 @@ export class SearchesService {
       areaZips: r.areaZips,
       description: r.description,
       portals: r.portals as Portal[],
-      portalSearchUrls: (r.portalSearchUrls ?? {}) as Partial<Record<Portal, string[]>>,
       checkInterval: r.checkInterval as CheckInterval,
       autoApply: r.autoApply,
       minScore: r.minScore,

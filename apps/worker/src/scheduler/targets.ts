@@ -12,35 +12,45 @@ export type CrawlPortal = (typeof CRAWL_PORTALS)[number];
 /** The columns of a saved search the scheduler needs. */
 export interface SearchForCrawl {
   id: string;
+  userId: string;
   name: string;
   active: boolean;
   portals: string[];
-  portalSearchUrls: unknown;
   checkInterval: string;
 }
 
-/** One thing to crawl: a portal search URL of an active search. */
+/** F1.6: one search URL the owner keeps on the Portals page (`portal_urls`). */
+export interface PortalUrlRow {
+  userId: string;
+  portal: string;
+  url: string;
+}
+
+/**
+ * One thing to crawl: a portal search URL that at least one active search uses (it ticks the portal, and its
+ * owner has the URL). Crawled once however many searches use it; every search is matched against what it finds.
+ */
 export interface CrawlTarget {
-  searchId: string;
-  searchName: string;
   portal: CrawlPortal;
   url: string;
+  /** The fastest interval among the searches that use it. */
   interval: CheckInterval;
+  /** Names of those searches, for the log. */
+  searchNames: string[];
   /** pg-boss singletonKey: at most one waiting crawl per target. */
   key: string;
 }
 
-/** What a crawl job carries. The search is read again when the job runs. */
+/** What a crawl job carries. Whether the URL is still used is checked again when the job runs. */
 export interface CrawlJobData {
-  searchId: string;
   portal: CrawlPortal;
   url: string;
 }
 
 export const crawlQueue = (portal: CrawlPortal) => `crawl-${portal}`;
 
-export function targetKey(searchId: string, portal: string, url: string): string {
-  return `${searchId}:${portal}:${createHash('sha256').update(url).digest('hex').slice(0, 16)}`;
+export function targetKey(portal: string, url: string): string {
+  return `${portal}:${createHash('sha256').update(url).digest('hex').slice(0, 16)}`;
 }
 
 function intervalOf(search: SearchForCrawl): CheckInterval {
@@ -49,40 +59,46 @@ function intervalOf(search: SearchForCrawl): CheckInterval {
     : '4min';
 }
 
-function urlsOf(search: SearchForCrawl, portal: string): string[] {
-  const all = search.portalSearchUrls as Record<string, unknown> | null;
-  const list = all && Array.isArray(all[portal]) ? (all[portal] as unknown[]) : [];
-  return [...new Set(list.filter((u): u is string => typeof u === 'string'))];
-}
+/** CHECK_INTERVALS is ordered fastest first. */
+const faster = (a: CheckInterval, b: CheckInterval) => (CHECK_INTERVALS.indexOf(a) <= CHECK_INTERVALS.indexOf(b) ? a : b);
 
-/** Every URL to crawl: active searches, crawlable portals the search selected, valid URLs only. */
-export function crawlTargets(searches: SearchForCrawl[]): CrawlTarget[] {
-  return searches.flatMap((search) => {
-    if (!search.active) return [];
-    return search.portals.filter(isCrawlPortal).flatMap((portal) =>
-      urlsOf(search, portal)
-        .filter((url) => isPortalSearchUrl(portal, url))
-        .map((url) => ({
-          searchId: search.id,
-          searchName: search.name,
-          portal,
-          url,
-          interval: intervalOf(search),
-          key: targetKey(search.id, portal, url),
-        })),
-    );
-  });
+/** Every URL to crawl: valid URLs of crawlable portals that an active search of the same user ticks. */
+export function crawlTargets(searches: SearchForCrawl[], urls: PortalUrlRow[]): CrawlTarget[] {
+  const targets = new Map<string, CrawlTarget>();
+  for (const row of urls) {
+    const { portal, url } = row;
+    if (!isCrawlPortal(portal) || !isPortalSearchUrl(portal, url)) continue;
+    const users = searches.filter((s) => s.active && s.userId === row.userId && s.portals.includes(portal));
+    if (users.length === 0) continue;
+    const key = targetKey(portal, url);
+    const interval = users.map(intervalOf).reduce(faster);
+    const existing = targets.get(key);
+    if (existing) {
+      existing.interval = faster(existing.interval, interval);
+      existing.searchNames = [...new Set([...existing.searchNames, ...users.map((s) => s.name)])];
+    } else {
+      targets.set(key, { portal, url, interval, searchNames: [...new Set(users.map((s) => s.name))], key });
+    }
+  }
+  return [...targets.values()];
 }
 
 /**
- * Why a queued crawl must not run any more (paused, deleted, portal or URL removed), or null when it
- * should. Checked when the job starts, so pausing takes effect within one cycle.
+ * Why a queued crawl must not run any more (every search using it paused or deleted, portal unticked, URL
+ * removed), or null when it should. Checked when the job starts, so pausing takes effect within one cycle.
  */
-export function skipReason(search: SearchForCrawl | null, job: CrawlJobData): string | null {
-  if (!search) return 'search deleted';
-  if (!search.active) return 'search paused';
+export function skipReason(targets: CrawlTarget[], job: CrawlJobData): string | null {
   if (!isCrawlPortal(job.portal)) return `${String(job.portal)} is not crawled`;
-  if (!search.portals.includes(job.portal)) return `${job.portal} removed from the search`;
-  if (!urlsOf(search, job.portal).includes(job.url)) return 'URL removed from the search';
+  if (!targets.some((t) => t.portal === job.portal && t.url === job.url)) return 'no active search uses this URL';
   return null;
+}
+
+/** "wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html", for log lines. */
+export function shortUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.replace(/^www\./, '')}${u.pathname}`.slice(0, 80);
+  } catch {
+    return url.slice(0, 80);
+  }
 }

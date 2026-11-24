@@ -28,13 +28,13 @@
       </p>
       <mat-chip-set aria-label="Portals">
         @for (portal of search.portals; track portal) {
-          <mat-chip>{{ portalLabel(portal) }} · {{ search.portalSearchUrls[portal]?.length ?? 0 }} URL(s)</mat-chip>
+          <mat-chip>{{ portalLabel(portal) }}</mat-chip>
         }
       </mat-chip-set>
       @if (portalsWithoutUrl(search).length) {
         <p class="warn">
           <mat-icon inline>warning</mat-icon>
-          No search URL for {{ portalsWithoutUrl(search) }}: nothing to crawl there yet.
+          No search URL for {{ portalsWithoutUrl(search) }} on the <a routerLink="/portals">Portals page</a>: nothing is read there yet.
         </p>
       }
       <dl class="stats">

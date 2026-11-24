@@ -26,7 +26,7 @@ describe('matcher (database)', () => {
       coldRentEur: 900,
       ...l,
     };
-    const { newIds } = await ingestListings(db, boss, [listing], { searchId: freiburg, crawlRunId });
+    const { newIds } = await ingestListings(db, boss, [listing], { crawlRunId });
     return newIds[0]!;
   };
   const matches = (listingId: string) =>

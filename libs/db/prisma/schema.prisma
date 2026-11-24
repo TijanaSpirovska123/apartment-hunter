@@ -26,6 +26,7 @@ model User {
   profile        ApplicantProfile?
   sessions       Session[]
   portalAccounts PortalAccount[]
+  portalUrls     PortalUrl[]
   searches       Search[]
   applications   Application[]
   notifications  Notification[]
@@ -121,6 +122,21 @@ model PortalAccount {
   @@map("portal_accounts")
 }
 
+/// F1.6: the portal search URLs the crawler reads, kept once per user on the Portals page (defaults from
+/// DEFAULT_PORTAL_URLS). A search only ticks portals; its own area, rent, rooms and m² decide what is notified.
+model PortalUrl {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  portal    String
+  url       String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, portal, url])
+  @@map("portal_urls")
+}
+
 // ── What the owner is looking for ────────────────────────────────────────────
 
 model Search {
@@ -143,9 +159,8 @@ model Search {
   areaZips         String[] @default([]) @map("area_zips")
   /// Free text: "balcony, quiet, near S-Bahn ..."
   description      String?
+  /// Portals to watch; their URLs are on the Portals page (`portal_urls`, F1.6).
   portals          String[] @default([])
-  /// { portal: [url, ...] }: a radius URL, or one URL per town.
-  portalSearchUrls Json     @default("{}") @map("portal_search_urls")
   /// 4min | hourly | daily (never more often than 4 min)
   checkInterval    String   @default("4min") @map("check_interval")
   autoApply        Boolean  @default(false) @map("auto_apply")
@@ -292,7 +307,7 @@ model CrawlRun {
   id         String    @id @default(uuid()) @db.Uuid
   portal     String
   searchId   String?   @map("search_id") @db.Uuid
-  /// The portal search URL that was crawled (a search can have several per portal). F2.1.
+  /// The portal search URL that was crawled. F2.1; since F1.6 a run belongs to the URL, `search_id` is null.
   searchUrl  String?   @map("search_url")
   startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
   finishedAt DateTime? @map("finished_at") @db.Timestamptz
@@ -308,8 +323,8 @@ model CrawlRun {
 
   @@index([portal, startedAt])
   @@index([searchId])
-  /// The scheduler's "last crawl of this URL" lookup (F2.1).
-  @@index([searchId, portal, searchUrl, startedAt])
+  /// The scheduler's "last crawl of this URL" and baseline lookups (F1.6).
+  @@index([portal, searchUrl, startedAt])
   @@map("crawl_runs")
 }
 

@@ -113,3 +113,36 @@
     margin: 8px 0 0;
   }
 }
+
+.urls {
+  margin-bottom: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+
+  h3 {
+    margin: 0 0 4px;
+    font: var(--mat-sys-title-small);
+  }
+
+  .hint {
+    margin: 0 0 12px;
+  }
+
+  .url-list {
+    width: 100%;
+
+    textarea {
+      font-family: ui-monospace, monospace;
+      font-size: 13px;
+      white-space: pre;
+      overflow-x: auto;
+    }
+  }
+
+  .url-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+}

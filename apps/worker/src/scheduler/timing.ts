@@ -33,3 +33,10 @@ export function startDelaySeconds(
   const delay = Math.round((dueMs - now.getTime()) / 1000);
   return delay > 0 ? delay : spread;
 }
+
+/**
+ * Hard floor between two crawls of the same URL, whatever queued them (F1.6: right after the switch to
+ * per-URL crawling, jobs queued under the old per-search keys would otherwise run next to the new ones).
+ * The shortest gap the scheduler ever picks: 4 min − 60 s.
+ */
+export const MIN_GAP_SECONDS = INTERVALS['4min'].base - INTERVALS['4min'].jitter;

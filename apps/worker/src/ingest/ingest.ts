@@ -6,15 +6,16 @@ import { classifyExclusion } from './exclusion.js';
 /** Queue read by the matcher (F3.1). One job per listing that is new to the database. */
 export const MATCH_QUEUE = 'match';
 
-/** A match job. `searchId`/`crawlRunId` say which crawl found the listing (used by the baseline, F2.3). */
+/**
+ * A match job. `crawlRunId` says which crawl found the listing. Every active search watching the portal is
+ * matched, not only one: since F1.6 crawls belong to portal URLs, not to searches.
+ */
 export interface MatchJobData {
   listingId: string;
-  searchId: string;
   crawlRunId: string;
 }
 
 export interface IngestContext {
-  searchId: string;
   crawlRunId: string;
   /** Baseline crawl (F2.3): store the listings, queue no match jobs, so none of them is ever notified. */
   baseline?: boolean;
@@ -91,7 +92,7 @@ export async function ingestListings(
     if (context.baseline) return inserted;
     const jobDb = fromPrisma(tx);
     for (const listingId of inserted) {
-      const data: MatchJobData = { listingId, searchId: context.searchId, crawlRunId: context.crawlRunId };
+      const data: MatchJobData = { listingId, crawlRunId: context.crawlRunId };
       await boss.send(MATCH_QUEUE, data, { db: jobDb });
     }
     return inserted;

@@ -99,7 +99,6 @@ export interface SearchInput {
   areaZips: string[];
   description: string | null;
   portals: Portal[];
-  portalSearchUrls: Partial<Record<Portal, string[]>>;
   checkInterval: CheckInterval;
   autoApply: boolean;
   minScore: number;

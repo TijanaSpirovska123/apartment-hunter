@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma.service.js';
 import type { AuthUser } from './current-user.decorator.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { hashSessionToken, newSessionToken, SESSION_TTL_MS } from './session-token.js';
+import { addDefaultPortalUrls } from '../portal-urls/portal-urls.service.js';
 
 export interface NewSession {
   token: string;
@@ -28,7 +29,9 @@ export class AuthService {
       async (tx) => {
         if ((await tx.user.count({ where: REAL_ACCOUNTS })) > 0) throw new ForbiddenException('Sign-up is closed');
         if (await tx.user.findUnique({ where: { email } })) throw new ConflictException('E-mail already in use');
-        return tx.user.create({ data: { email, passwordHash }, select: { id: true, email: true } });
+        const created = await tx.user.create({ data: { email, passwordHash }, select: { id: true, email: true } });
+        await addDefaultPortalUrls(tx, created.id); // F1.6
+        return created;
       },
       { isolationLevel: 'Serializable' },
     );

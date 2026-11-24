@@ -14,6 +14,16 @@ const wg: PortalAccount = {
   lastOkAt: '2026-11-16T10:00:00Z',
 };
 
+const WG_FREIBURG = 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html';
+const WG_EMMENDINGEN = 'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html';
+const ISM = 'https://www.immosuchmaschine.de/k/freiburg-im-breisgau/wohnung-mieten';
+const portalUrls = [
+  { portal: 'immoscout24', urls: [], defaults: [] },
+  { portal: 'kleinanzeigen', urls: [], defaults: [] },
+  { portal: 'wggesucht', urls: [WG_EMMENDINGEN], defaults: [WG_FREIBURG] },
+  { portal: 'immosuchmaschine', urls: [ISM], defaults: [ISM] },
+];
+
 describe('PortalsPage', () => {
   let http: HttpTestingController;
 
@@ -28,6 +38,7 @@ describe('PortalsPage', () => {
   async function render(accounts: PortalAccount[]) {
     const fixture = TestBed.createComponent(PortalsPage);
     fixture.detectChanges();
+    http.expectOne('/api/portal-urls').flush(portalUrls);
     http.expectOne('/api/portal-accounts').flush(accounts);
     await new Promise((resolve) => setTimeout(resolve));
     await fixture.whenStable();
@@ -38,7 +49,7 @@ describe('PortalsPage', () => {
   it('shows each portal with its status and the portal-login command', async () => {
     const { el } = await render([wg]);
     const cards = Array.from(el.querySelectorAll('.portal'));
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(5);
     const wgCard = cards.find((c) => c.textContent?.includes('WG-Gesucht'))!;
     expect(wgCard.querySelector('.status')?.textContent?.trim()).toBe('Logged in');
     expect(wgCard.textContent).toContain('pnpm portal-login wggesucht');
@@ -73,5 +84,46 @@ describe('PortalsPage', () => {
     const { page } = await render([]);
     await page.save('kleinanzeigen');
     http.expectNone('/api/portal-accounts/kleinanzeigen');
+  });
+
+  it('shows the search URLs of crawled portals; immosuchmaschine.de has no login (F1.6)', async () => {
+    const { el, page } = await render([]);
+    expect(page['urlForms'].wggesucht.value).toBe(WG_EMMENDINGEN);
+    const cards = Array.from(el.querySelectorAll('.portal'));
+    const ism = cards.find((c) => c.textContent?.includes('immosuchmaschine.de'))!;
+    expect(ism.querySelector('textarea')).not.toBeNull();
+    expect(ism.querySelector('input[formControlName=username]')).toBeNull();
+    expect(ism.querySelector('.status')).toBeNull();
+    const immowelt = cards.find((c) => c.textContent?.includes('Immowelt'))!;
+    expect(immowelt.querySelector('textarea')).toBeNull(); // never crawled
+    const wgCard = cards.find((c) => c.textContent?.includes('WG-Gesucht'))!;
+    expect(wgCard.textContent).toContain('Add default URLs (1)');
+  });
+
+  it('saves the URL list one per line, and refuses links on another site', async () => {
+    const { page } = await render([]);
+    const control = page['urlForms'].wggesucht;
+    control.setValue(`${WG_EMMENDINGEN}\nhttps://www.kleinanzeigen.de/s-wohnung-mieten/freiburg/c203l9364r20`);
+    await page.saveUrls('wggesucht');
+    http.expectNone('/api/portal-urls/wggesucht');
+
+    control.setValue(`  ${WG_EMMENDINGEN}\n\n${WG_FREIBURG}\n${WG_FREIBURG}\n`);
+    const done = page.saveUrls('wggesucht');
+    const req = http.expectOne('/api/portal-urls/wggesucht');
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ urls: [WG_EMMENDINGEN, WG_FREIBURG] });
+    req.flush({ portal: 'wggesucht', urls: [WG_EMMENDINGEN, WG_FREIBURG], defaults: [WG_FREIBURG] });
+    await done;
+    expect(page['missingDefaults']('wggesucht')).toBe(0);
+  });
+
+  it('adds the missing default URLs', async () => {
+    const { page } = await render([]);
+    const done = page.addDefaults('wggesucht');
+    const req = http.expectOne('/api/portal-urls/wggesucht/defaults');
+    expect(req.request.method).toBe('POST');
+    req.flush({ portal: 'wggesucht', urls: [WG_EMMENDINGEN, WG_FREIBURG], defaults: [WG_FREIBURG] });
+    await done;
+    expect(page['urlForms'].wggesucht.value).toBe(`${WG_EMMENDINGEN}\n${WG_FREIBURG}`);
   });
 });

@@ -1,6 +1,14 @@
 import { PortalBlockedError } from '@apartment-hunter/shared';
 import { runCrawl, type CrawlDeps } from './crawl.js';
-import { crawlTargets, skipReason, targetKey, type CrawlJobData, type SearchForCrawl } from './targets.js';
+import {
+  crawlTargets,
+  skipReason,
+  targetKey,
+  type CrawlJobData,
+  type CrawlTarget,
+  type PortalUrlRow,
+  type SearchForCrawl,
+} from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
 import { gapSeconds, startDelaySeconds } from './timing.js';
 
@@ -11,13 +19,17 @@ const IW = 'https://www.immowelt.de/suche/freiburg/wohnungen/mieten';
 
 const search = (over: Partial<SearchForCrawl> = {}): SearchForCrawl => ({
   id: 's1',
+  userId: 'u1',
   name: 'Freiburg',
   active: true,
   portals: ['wggesucht', 'immoscout24', 'immowelt', 'kleinanzeigen'],
-  portalSearchUrls: { wggesucht: [WG1, WG2, WG1], immoscout24: [IS24], immowelt: [IW] },
   checkInterval: '4min',
   ...over,
 });
+
+/** The owner's Portals page: two WG-Gesucht towns, ImmoScout24, Immowelt (never crawled); none for Kleinanzeigen. */
+const row = (portal: string, url: string, userId = 'u1'): PortalUrlRow => ({ userId, portal, url });
+const URLS: PortalUrlRow[] = [row('wggesucht', WG1), row('wggesucht', WG2), row('immoscout24', IS24), row('immowelt', IW)];
 
 const at = (iso: string) => new Date(iso);
 
@@ -51,9 +63,9 @@ describe('timing', () => {
   });
 });
 
-describe('crawl targets', () => {
-  it('one target per URL of each crawled portal; Immowelt and portals without URLs are left out', () => {
-    const targets = crawlTargets([search()]);
+describe('crawl targets (F1.6: per portal URL)', () => {
+  it('one target per URL of each ticked, crawled portal; Immowelt and portals without URLs are left out', () => {
+    const targets = crawlTargets([search()], URLS);
     expect(targets.map((t) => [t.portal, t.url])).toEqual([
       ['wggesucht', WG1],
       ['wggesucht', WG2],
@@ -62,31 +74,49 @@ describe('crawl targets', () => {
     expect(new Set(targets.map((t) => t.key)).size).toBe(3);
   });
 
-  it('skips paused searches and URLs on the wrong site', () => {
-    expect(crawlTargets([search({ active: false })])).toEqual([]);
-    expect(crawlTargets([search({ portalSearchUrls: { wggesucht: ['https://evil.example/x'] } })])).toEqual([]);
+  it('skips paused searches, unticked portals, other users and URLs on the wrong site', () => {
+    expect(crawlTargets([search({ active: false })], URLS)).toEqual([]);
+    expect(crawlTargets([search({ portals: ['kleinanzeigen'] })], URLS)).toEqual([]);
+    expect(crawlTargets([search({ userId: 'u2' })], URLS)).toEqual([]);
+    expect(crawlTargets([search()], [row('wggesucht', 'https://evil.example/x')])).toEqual([]);
+  });
+
+  it('crawls a URL used by several searches once, at the fastest interval', () => {
+    const targets = crawlTargets(
+      [
+        search({ id: 's1', name: 'Daily one', checkInterval: 'daily' }),
+        search({ id: 's2', name: 'Hourly one', checkInterval: 'hourly', portals: ['wggesucht'] }),
+        search({ id: 's3', name: 'Other user', userId: 'u2', checkInterval: '4min', portals: ['wggesucht'] }),
+      ],
+      [...URLS, row('wggesucht', WG1, 'u2')],
+    );
+    expect(targets.map((t) => [t.url, t.interval, t.searchNames])).toEqual([
+      [WG1, '4min', ['Daily one', 'Hourly one', 'Other user']],
+      [WG2, 'hourly', ['Daily one', 'Hourly one']],
+      [IS24, 'daily', ['Daily one']],
+    ]);
   });
 
   it('falls back to every 4 min for an unknown interval', () => {
-    expect(crawlTargets([search({ checkInterval: '1min' })])[0]?.interval).toBe('4min');
+    expect(crawlTargets([search({ checkInterval: '1min' })], URLS)[0]?.interval).toBe('4min');
   });
 
-  it('keys are stable per search, portal and URL', () => {
-    expect(targetKey('s1', 'wggesucht', WG1)).toBe(targetKey('s1', 'wggesucht', WG1));
-    expect(targetKey('s1', 'wggesucht', WG1)).not.toBe(targetKey('s2', 'wggesucht', WG1));
+  it('keys are stable per portal and URL', () => {
+    expect(targetKey('wggesucht', WG1)).toBe(targetKey('wggesucht', WG1));
+    expect(targetKey('wggesucht', WG1)).not.toBe(targetKey('wggesucht', WG2));
   });
 });
 
 describe('skipReason (checked when a queued crawl starts)', () => {
-  const job: CrawlJobData = { searchId: 's1', portal: 'wggesucht', url: WG1 };
+  const job: CrawlJobData = { portal: 'wggesucht', url: WG1 };
   it.each([
-    ['runs for an active search', search(), null],
-    ['search deleted', null, 'search deleted'],
-    ['search paused', search({ active: false }), 'search paused'],
-    ['portal removed', search({ portals: ['immoscout24'] }), 'wggesucht removed from the search'],
-    ['URL removed', search({ portalSearchUrls: { wggesucht: [WG2] } }), 'URL removed from the search'],
-  ])('%s', (_, s, expected) => {
-    expect(skipReason(s, job)).toBe(expected);
+    ['runs while an active search uses it', [search()], URLS, null],
+    ['every search deleted', [], URLS, 'no active search uses this URL'],
+    ['search paused', [search({ active: false })], URLS, 'no active search uses this URL'],
+    ['portal unticked', [search({ portals: ['immoscout24'] })], URLS, 'no active search uses this URL'],
+    ['URL removed', [search()], [row('wggesucht', WG2)], 'no active search uses this URL'],
+  ])('%s', (_, searches, urls, expected) => {
+    expect(skipReason(crawlTargets(searches, urls), job)).toBe(expected);
   });
 });
 
@@ -96,6 +126,7 @@ describe('scheduleDue (the minute tick)', () => {
     const waiting = new Set<string>();
     const d: TickDeps = {
       activeSearches: async () => searches.filter((s) => s.active),
+      portalUrls: async () => URLS,
       lastStarts: async () => last,
       pausedPortals: async () => paused,
       // Mimics the `stately` queue: a second waiting job for the same key is refused.
@@ -113,7 +144,7 @@ describe('scheduleDue (the minute tick)', () => {
   }
 
   it('queues each URL on its portal queue, timed from its own last crawl', async () => {
-    const last = new Map([[lastRunKey('s1', 'wggesucht', WG1), at('2026-11-17T10:00:00Z')]]);
+    const last = new Map([[lastRunKey('wggesucht', WG1), at('2026-11-17T10:00:00Z')]]);
     const { d, sent } = deps([search()], last);
     expect(await scheduleDue(d)).toEqual({ targets: 3, queued: 3 });
     expect(sent.map((s) => [s.queue, s.data.url, s.options.startAfter])).toEqual([
@@ -146,15 +177,24 @@ describe('scheduleDue (the minute tick)', () => {
 });
 
 describe('runCrawl (one job)', () => {
-  const job: CrawlJobData = { searchId: 's1', portal: 'wggesucht', url: WG1 };
-  function deps(found: SearchForCrawl | null, result: () => Promise<unknown[]>, baseline = false, pausedUntil: Date | null = null) {
+  const job: CrawlJobData = { portal: 'wggesucht', url: WG1 };
+  function deps(
+    found: SearchForCrawl | null,
+    result: () => Promise<unknown[]>,
+    baseline = false,
+    pausedUntil: Date | null = null,
+    lastStartedAt: Date | null = null,
+  ) {
+    const targets: CrawlTarget[] = crawlTargets(found ? [found] : [], URLS);
     const runs: { started?: object; finished?: object; ingestedWith?: object } = {};
     const events: string[] = [];
     const searched: string[] = [];
     const d: CrawlDeps = {
-      findSearch: async () => found,
+      currentTargets: async () => targets,
       isBaseline: async () => baseline,
       pausedUntil: async () => pausedUntil,
+      lastStartedAt: async () => lastStartedAt,
+      now: () => at('2026-11-17T10:01:00Z'),
       onBlocked: async (portal, reason) => {
         events.push(`blocked ${portal}: ${reason}`);
       },
@@ -185,10 +225,21 @@ describe('runCrawl (one job)', () => {
     const { d, runs, searched, events } = deps(search(), async () => [{}, {}, {}]);
     expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 3, new: 2, baseline: false });
     expect(searched).toEqual([WG1]);
-    expect(runs.started).toEqual({ portal: 'wggesucht', searchId: 's1', searchUrl: WG1, baseline: false });
-    expect(runs.ingestedWith).toEqual({ searchId: 's1', crawlRunId: 'run-1', baseline: false });
+    expect(runs.started).toEqual({ portal: 'wggesucht', searchUrl: WG1, baseline: false });
+    expect(runs.ingestedWith).toEqual({ crawlRunId: 'run-1', baseline: false });
     expect(runs.finished).toEqual({ status: 'ok', found: 3, new: 2, error: null });
     expect(events).toEqual(['success wggesucht']); // ends any block episode
+  });
+
+  it('never crawls a URL twice within 3 min, whatever queued the job (F1.6)', async () => {
+    const recent = deps(search(), async () => [{}], false, null, at('2026-11-17T09:59:30Z'));
+    expect(await runCrawl(job, recent.d)).toEqual({
+      status: 'skipped',
+      reason: 'crawled 90 s ago (at least 180 s between two crawls)',
+    });
+    expect(recent.searched).toEqual([]);
+    const older = deps(search(), async () => [{}], false, null, at('2026-11-17T09:58:00Z'));
+    expect((await runCrawl(job, older.d)).status).toBe('ok');
   });
 
   it('does not touch a portal that is paused after a block page (F2.4)', async () => {
@@ -205,12 +256,12 @@ describe('runCrawl (one job)', () => {
     const { d, runs } = deps(search(), async () => [{}, {}], true);
     expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 2, new: 1, baseline: true });
     expect(runs.started).toMatchObject({ baseline: true });
-    expect(runs.ingestedWith).toEqual({ searchId: 's1', crawlRunId: 'run-1', baseline: true });
+    expect(runs.ingestedWith).toEqual({ crawlRunId: 'run-1', baseline: true });
   });
 
   it('a search paused after the crawl was queued is not crawled (stops within one cycle)', async () => {
     const { d, runs, searched } = deps(search({ active: false }), async () => []);
-    expect(await runCrawl(job, d)).toEqual({ status: 'skipped', reason: 'search paused' });
+    expect(await runCrawl(job, d)).toEqual({ status: 'skipped', reason: 'no active search uses this URL' });
     expect(searched).toEqual([]);
     expect(runs.started).toBeUndefined();
   });

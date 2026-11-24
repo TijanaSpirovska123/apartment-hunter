@@ -104,7 +104,11 @@
   <mat-card appearance="outlined">
     <mat-card-header>
       <mat-card-title>Portals</mat-card-title>
-      <mat-card-subtitle>Paste each portal's own search URL, sorted by newest. Swap offers and short-term sublets are never notified.</mat-card-subtitle>
+      <mat-card-subtitle>
+        Tick the portals to watch. The URLs they are read from are on the <a routerLink="/portals">Portals page</a>;
+        this search's area, rent, rooms and m² decide what you are notified about. Swap offers and short-term sublets
+        are never notified.
+      </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
       @for (portal of portalOptions; track portal.value) {
@@ -113,22 +117,17 @@
             {{ portal.label }}
           </mat-checkbox>
           @if (selected(portal.value)) {
-            <p class="muted hint">{{ portal.hint }}</p>
-            @for (url of urls[portal.value].controls; track url; let i = $index) {
-              <div class="url">
-                <mat-form-field appearance="outline">
-                  <mat-label>Search URL</mat-label>
-                  <input matInput type="url" [formControl]="url" [placeholder]="'https://www.' + portal.host + '/…'" />
-                  @if (url.hasError('portalUrl')) {
-                    <mat-error>Must be a link on {{ portal.host }}.</mat-error>
-                  }
-                </mat-form-field>
-                <button mat-icon-button type="button" (click)="removeUrl(portal.value, i)" aria-label="Remove URL">
-                  <mat-icon>close</mat-icon>
-                </button>
-              </div>
+            @let count = urlCounts()[portal.value];
+            @if (count === undefined) {
+              <p class="muted hint">{{ portal.hint }}</p>
+            } @else if (count === 0) {
+              <p class="hint warn">
+                <mat-icon inline>warning</mat-icon>
+                No search URL for {{ portal.label }} yet: add one on the <a routerLink="/portals">Portals page</a>.
+              </p>
+            } @else {
+              <p class="muted hint">Read from {{ count }} URL(s) on the Portals page.</p>
             }
-            <button mat-button type="button" (click)="addUrl(portal.value)"><mat-icon>add</mat-icon> Add URL</button>
           }
         </section>
       }

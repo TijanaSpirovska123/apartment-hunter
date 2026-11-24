@@ -7,23 +7,24 @@ import { isBaselineCrawl } from '../ingest/baseline.js';
 import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
 import { DbOwnerNotifier, type OwnerNotifier } from '../notify/owner.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
-import { crawlQueue, type CrawlJobData, type SearchForCrawl } from './targets.js';
+import { crawlQueue, crawlTargets, type CrawlJobData, type PortalUrlRow, type SearchForCrawl } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
 
 export const TICK_QUEUE = 'crawl-tick';
 
 const searchColumns = {
   id: true,
+  userId: true,
   name: true,
   active: true,
   portals: true,
-  portalSearchUrls: true,
   checkInterval: true,
 } as const;
 
 /**
- * F2.1: pg-boss runs `crawl-tick` every minute, which queues each due search URL on its portal's own
- * queue (`crawl-immoscout24`, …). Each portal queue has one worker with concurrency 1, so a portal never
+ * F2.1: pg-boss runs `crawl-tick` every minute, which queues each due portal search URL on its portal's own
+ * queue (`crawl-immoscout24`, …). F1.6: the URLs come from the Portals page (`portal_urls`); a URL is crawled
+ * once, at the fastest interval among the active searches that tick its portal. Each portal queue has one worker with concurrency 1, so a portal never
  * sees more than one request from us at a time. Queues are `stately`: one waiting crawl per URL at most.
  */
 export async function startScheduler(
@@ -32,18 +33,25 @@ export async function startScheduler(
   log: (m: string) => void = console.log,
   notifier: OwnerNotifier = new DbOwnerNotifier(db),
 ) {
+  const activeSearches = () =>
+    db.search.findMany({ where: { active: true }, select: searchColumns }) as Promise<SearchForCrawl[]>;
+  const portalUrls = (): Promise<PortalUrlRow[]> =>
+    db.portalUrl.findMany({ select: { userId: true, portal: true, url: true }, orderBy: { createdAt: 'asc' } });
+
   const tickDeps: TickDeps = {
-    activeSearches: () => db.search.findMany({ where: { active: true }, select: searchColumns }) as Promise<SearchForCrawl[]>,
-    async lastStarts(searchIds) {
+    activeSearches,
+    portalUrls,
+    async lastStarts() {
+      // Older runs do not matter: a URL not crawled for a day is overdue either way.
       const rows = await db.crawlRun.groupBy({
-        by: ['searchId', 'portal', 'searchUrl'],
-        where: { searchId: { in: searchIds }, searchUrl: { not: null } },
+        by: ['portal', 'searchUrl'],
+        where: { searchUrl: { not: null }, startedAt: { gte: new Date(Date.now() - 2 * 86_400_000) } },
         _max: { startedAt: true },
       });
       return new Map(
         rows
-          .filter((r) => r.searchId && r.searchUrl && r._max.startedAt)
-          .map((r) => [lastRunKey(r.searchId!, r.portal, r.searchUrl!), r._max.startedAt!]),
+          .filter((r) => r.searchUrl && r._max.startedAt)
+          .map((r) => [lastRunKey(r.portal, r.searchUrl!), r._max.startedAt!]),
       );
     },
     pausedPortals: () => pausedPortals(db),
@@ -54,9 +62,18 @@ export async function startScheduler(
   };
 
   const crawlDeps: CrawlDeps = {
-    findSearch: (id) => db.search.findUnique({ where: { id }, select: searchColumns }) as Promise<SearchForCrawl | null>,
+    currentTargets: async () => crawlTargets(await activeSearches(), await portalUrls()),
     isBaseline: (target) => isBaselineCrawl(db, target),
     pausedUntil: async (portal) => (await pausedPortals(db)).get(portal) ?? null,
+    async lastStartedAt({ portal, url }) {
+      const last = await db.crawlRun.findFirst({
+        where: { portal, searchUrl: url },
+        orderBy: { startedAt: 'desc' },
+        select: { startedAt: true },
+      });
+      return last?.startedAt ?? null;
+    },
+    now: () => new Date(),
     async onBlocked(portal, reason) {
       const { pausedUntil, alert } = await recordBlock(db, portal, reason);
       const until = pausedUntil.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
