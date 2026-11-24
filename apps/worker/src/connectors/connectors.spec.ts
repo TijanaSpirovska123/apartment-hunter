@@ -9,6 +9,7 @@ import {
 } from './block.js';
 import { uniqueListings, type RawCard } from './browser.js';
 import { normalizeImmoScoutItem, parseMobileResponse, toMobileSearchUrl } from './immoscout24.js';
+import { normalizeImmosuchmaschine, parseZipCity } from './immosuchmaschine.js';
 import { normalizeKleinanzeigen } from './kleinanzeigen.js';
 import { findEuro, findGermanDate, findM2, findRooms, findZip } from './text.js';
 import { normalizeWgGesucht } from './wggesucht.js';
@@ -284,5 +285,76 @@ describe('uniqueListings', () => {
     const b = { ...a, title: 'promoted copy' };
     const c = { ...a, externalId: '2' };
     expect(uniqueListings([a, null, b, c])).toEqual([a, c]);
+  });
+});
+
+describe('immosuchmaschine (F2.7)', () => {
+  const ism = (patch: Partial<RawCard> = {}) =>
+    card({
+      href: 'https://www.ohne-makler.net/immobilie/6mh288/?utm_source=immosuchmaschine&utm_campaign=listing?utm_source=immosuchmaschine',
+      img: 'https://www.immosuchmaschine.de/fotos/thumbs/060/495/60495101-1795155924.jpg',
+      attrs: { id: 'item_60495101' },
+      fields: {
+        title: 'gepflegte Wohnung zentral in Freiburg im Stadtteil Herdern',
+        zipcity: '79104 Freiburg • Wohnung mieten',
+        price: '€ 850,-',
+        size: '65 m²',
+        rooms: '2',
+        site: 'auf ohne-makler.net',
+        description: 'Diese gepflegte Wohnung liegt zentral …',
+      },
+      lists: { tags: ['Balkon'] },
+      ...patch,
+    });
+
+  it('reads a card that links to the source site', () => {
+    expect(normalizeImmosuchmaschine(ism())).toMatchObject({
+      portal: 'immosuchmaschine',
+      externalId: '60495101',
+      url: 'https://www.ohne-makler.net/immobilie/6mh288/',
+      title: 'gepflegte Wohnung zentral in Freiburg im Stadtteil Herdern',
+      address: '79104 Freiburg',
+      zip: '79104',
+      city: 'Freiburg',
+      rooms: 2,
+      m2: 65,
+      coldRentEur: 850,
+      imageUrls: ['https://www.immosuchmaschine.de/fotos/thumbs/060/495/60495101-1795155924.jpg'],
+    });
+    expect(normalizeImmosuchmaschine(ism())?.description).toContain('Quelle: ohne-makler.net');
+  });
+
+  it('keeps the street, thousands separators and half rooms', () => {
+    const listing = normalizeImmosuchmaschine(
+      ism({
+        href: 'https://www.immosuchmaschine.de/expose/59388549',
+        fields: { zipcity: 'Zollhallenstraße 14, 79106 Freiburg • Wohnung mieten', price: '€ 1.930,-', size: '84,5 m²', rooms: '2,5' },
+      }),
+    );
+    expect(listing).toMatchObject({
+      url: 'https://www.immosuchmaschine.de/expose/59388549',
+      address: 'Zollhallenstraße 14, 79106 Freiburg',
+      zip: '79106',
+      city: 'Freiburg',
+      coldRentEur: 1930,
+      m2: 84.5,
+      rooms: 2.5,
+      title: 'immosuchmaschine.de',
+    });
+  });
+
+  it('skips cards without an id or link', () => {
+    expect(normalizeImmosuchmaschine(ism({ attrs: {} }))).toBeNull();
+    expect(normalizeImmosuchmaschine(ism({ href: null }))).toBeNull();
+  });
+
+  it('reads Freiburg districts as the town', () => {
+    expect(parseZipCity('79102 Wiehre • Wohnung mieten')).toEqual({ address: '79102 Wiehre', zip: '79102', city: 'Wiehre' });
+    expect(parseZipCity(null)).toEqual({ address: null, zip: null, city: null });
+  });
+
+  it('accepts only immosuchmaschine.de search URLs', () => {
+    expect(() => assertPortalUrl('immosuchmaschine', 'https://www.immosuchmaschine.de/k/freiburg-im-breisgau/wohnung-mieten')).not.toThrow();
+    expect(() => assertPortalUrl('immosuchmaschine', 'https://www.ohne-makler.net/')).toThrow();
   });
 });

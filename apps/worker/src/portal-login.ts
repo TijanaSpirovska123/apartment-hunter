@@ -17,6 +17,8 @@ export const PORTAL_START_URLS: Record<Portal, string> = {
   immonet: 'https://www.immonet.de/',
   kleinanzeigen: 'https://www.kleinanzeigen.de/m-einloggen.html',
   wggesucht: 'https://www.wg-gesucht.de/',
+  // No login: the listings link to their source sites (F2.7).
+  immosuchmaschine: 'https://www.immosuchmaschine.de/',
 };
 
 export interface PortalLoginArgs {

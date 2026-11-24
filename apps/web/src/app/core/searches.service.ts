@@ -2,11 +2,22 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht';
+export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht' | 'immosuchmaschine';
 export type CheckInterval = '4min' | 'hourly' | 'daily';
 
+export interface PortalOption {
+  value: Portal;
+  label: string;
+  host: string;
+  hint: string;
+  /** False for sites without a login (no card on the Portals page). */
+  account?: boolean;
+  /** Where "Copy & open" sends the owner, when not the portal itself (aggregators link to the source site). */
+  sendOn?: string;
+}
+
 /** Portals offered in the form. Immonet has merged into Immowelt, so it is not offered separately. */
-export const PORTAL_OPTIONS: readonly { value: Portal; label: string; host: string; hint: string }[] = [
+export const PORTAL_OPTIONS: readonly PortalOption[] = [
   {
     value: 'immoscout24',
     label: 'ImmoScout24',
@@ -24,6 +35,14 @@ export const PORTAL_OPTIONS: readonly { value: Portal; label: string; host: stri
     label: 'WG-Gesucht',
     host: 'wg-gesucht.de',
     hint: 'No radius search: add one URL per town.',
+  },
+  {
+    value: 'immosuchmaschine',
+    label: 'immosuchmaschine.de',
+    host: 'immosuchmaschine.de',
+    hint: 'Collects flats from smaller sites (ohne-makler.net, wohnglück.de …). One URL per town, e.g. …/k/freiburg-im-breisgau/wohnung-mieten.',
+    account: false,
+    sendOn: "the flat's own site",
   },
   {
     value: 'immowelt',

@@ -33,6 +33,7 @@ const HOSTS: Record<Portal, string> = {
   immonet: 'immonet.de',
   kleinanzeigen: 'kleinanzeigen.de',
   wggesucht: 'wg-gesucht.de',
+  immosuchmaschine: 'immosuchmaschine.de',
 };
 
 /** Rejects a search URL that belongs to another site. */

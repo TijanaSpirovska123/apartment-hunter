@@ -67,7 +67,8 @@ export class ApplyDialog implements OnInit {
   protected readonly byHand = computed(() => this.isDraft() && !!this.application()?.sendByHand);
   protected readonly portalLabel = computed(() => {
     const portal = this.application()?.portal ?? '';
-    return PORTAL_OPTIONS.find((p) => p.value === portal)?.label ?? portal;
+    const option = PORTAL_OPTIONS.find((p) => p.value === portal);
+    return option?.sendOn ?? option?.label ?? portal;
   });
 
   async ngOnInit(): Promise<void> {

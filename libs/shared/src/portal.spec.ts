@@ -1,8 +1,9 @@
 import { isPortal, PORTALS } from './portal.js';
 
 describe('portal', () => {
-  it('lists the five supported portals', () => {
-    expect(PORTALS).toHaveLength(5);
+  it('lists the five big portals and the Phase 2b sites', () => {
+    expect(PORTALS).toHaveLength(6);
+    expect(PORTALS).toContain('immosuchmaschine');
   });
 
   it('recognises known portals only', () => {

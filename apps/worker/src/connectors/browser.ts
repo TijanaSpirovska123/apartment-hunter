@@ -65,7 +65,8 @@ const EXTRACT_CARDS = `(cfg) => {
       href: link ? abs(link.getAttribute('href')) : null,
       linkTitle: link ? (link.getAttribute('title') || link.getAttribute('aria-label') || visible(link)) : null,
       text: visible(card) || '',
-      img: img ? abs(img.getAttribute('src') || img.getAttribute('data-src')) : null,
+      // Lazy-loaded images keep a data: placeholder in src and the real URL in data-src.
+      img: img ? abs(((img.getAttribute('src') || '').startsWith('data:') ? null : img.getAttribute('src')) || img.getAttribute('data-src')) : null,
       attrs,
       fields,
       lists,

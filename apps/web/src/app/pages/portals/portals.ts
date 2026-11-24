@@ -49,7 +49,7 @@ export class PortalsPage implements OnInit {
   private readonly fb = inject(NonNullableFormBuilder);
   private readonly applications = inject(ApplicationsService);
 
-  protected readonly portals = PORTAL_OPTIONS;
+  protected readonly portals = PORTAL_OPTIONS.filter((p) => p.account !== false);
   protected readonly accounts = signal<Partial<Record<Portal, PortalAccount>>>({});
   protected readonly loading = signal(true);
   protected readonly busy = signal<Portal | null>(null);
