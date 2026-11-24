@@ -59,6 +59,17 @@ export class ApplicationsController {
     return this.applications.send(user.id, id, body.message, body.documentIds);
   }
 
+  /** F4.4: sent by hand on the portal (no sender there); records the final text as sent. */
+  @Post(':id/mark-sent')
+  @HttpCode(200)
+  markSent(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({ schema: updateSchema }) body: z.output<typeof updateSchema>,
+  ): Promise<ApplicationDto> {
+    return this.applications.markSent(user.id, id, body.message, body.documentIds);
+  }
+
   /** Back to draft while it is still waiting in the queue. */
   @Post(':id/cancel')
   @HttpCode(200)

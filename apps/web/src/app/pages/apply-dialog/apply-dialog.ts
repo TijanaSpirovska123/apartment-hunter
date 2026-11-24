@@ -13,6 +13,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { ApplicationsService, MAX_MESSAGE_CHARS, type Application, type SendingSettings } from '../../core/applications.service';
 import { DOCUMENT_KINDS, ProfileService, type StoredDocument } from '../../core/profile.service';
+import { PORTAL_OPTIONS } from '../../core/searches.service';
 
 export interface ApplyDialogData {
   listingId: string;
@@ -63,6 +64,11 @@ export class ApplyDialog implements OnInit {
   protected readonly isDraft = computed(() => this.application()?.status === 'draft');
   protected readonly tooLong = computed(() => this.message().length > MAX_MESSAGE_CHARS);
   protected readonly empty = computed(() => this.message().trim().length === 0);
+  protected readonly byHand = computed(() => this.isDraft() && !!this.application()?.sendByHand);
+  protected readonly portalLabel = computed(() => {
+    const portal = this.application()?.portal ?? '';
+    return PORTAL_OPTIONS.find((p) => p.value === portal)?.label ?? portal;
+  });
 
   async ngOnInit(): Promise<void> {
     try {
@@ -111,6 +117,38 @@ export class ApplyDialog implements OnInit {
       const queued = await this.api.send(app.id, this.message(), [...this.chosen()]);
       this.toast(this.sending()?.paused ? 'Queued. Sending is paused, so it waits until you switch it back on.' : 'Queued. It is sent within about a minute.');
       this.ref.close(queued);
+    });
+  }
+
+  /**
+   * F4.4 (ImmoScout24 and portals without a sender): copies the message and opens the listing on the
+   * portal. Both happen right away, inside the click, so the browser allows the clipboard and the new
+   * tab; the edits are saved after that.
+   */
+  async copyAndOpen(): Promise<void> {
+    const app = this.application();
+    if (!app || this.tooLong() || this.empty()) return;
+    const copied = navigator.clipboard
+      ? navigator.clipboard.writeText(this.message())
+      : Promise.reject(new Error('No clipboard (page not on https or localhost)'));
+    window.open(app.listingUrl, '_blank', 'noopener');
+    try {
+      await copied;
+      this.toast(`Message copied. Paste it into the contact form on ${this.portalLabel()}, send it, then press "Mark as sent".`);
+    } catch {
+      this.toast('Could not copy the message: select it in the box and copy it yourself.');
+    }
+    await this.run(async () => this.show(await this.api.save(app.id, this.message(), [...this.chosen()])));
+  }
+
+  /** F4.4: you sent it on the portal yourself; records it as sent. */
+  async markSent(): Promise<void> {
+    const app = this.application();
+    if (!app || this.tooLong() || this.empty()) return;
+    await this.run(async () => {
+      const sent = await this.api.markSent(app.id, this.message(), [...this.chosen()]);
+      this.toast('Marked as sent.');
+      this.ref.close(sent);
     });
   }
 

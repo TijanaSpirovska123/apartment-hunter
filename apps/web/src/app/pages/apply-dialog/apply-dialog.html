@@ -21,7 +21,14 @@
         <p class="state"><mat-icon>send</mat-icon> Being sent right now.</p>
       }
       @case ('sent') {
-        <p class="state ok"><mat-icon>check_circle</mat-icon> Sent on {{ app.sentAt | date: 'd MMM, HH:mm' }}.</p>
+        <p class="state ok">
+          <mat-icon>check_circle</mat-icon>
+          @if (app.mode === 'manual') {
+            Sent by you on {{ portalLabel() }}, marked on {{ app.sentAt | date: 'd MMM, HH:mm' }}.
+          } @else {
+            Sent on {{ app.sentAt | date: 'd MMM, HH:mm' }}.
+          }
+        </p>
       }
       @case ('needs_user') {
         <p class="state warn"><mat-icon>front_hand</mat-icon> Needs you: {{ app.error }}</p>
@@ -64,7 +71,11 @@
           </li>
         }
       </ul>
-      <p class="info">The message names the ticked documents; they are attached where the portal's form allows it.</p>
+      @if (byHand()) {
+        <p class="info">The message names the ticked documents. Attach them on {{ portalLabel() }} yourself if its form allows it.</p>
+      } @else {
+        <p class="info">The message names the ticked documents; they are attached where the portal's form allows it.</p>
+      }
     }
   }
 </mat-dialog-content>
@@ -93,6 +104,24 @@
       <mat-icon>save</mat-icon>
       Save draft
     </button>
+  }
+  @if (byHand()) {
+    <button mat-stroked-button type="button" class="copy" (click)="copyAndOpen()" [disabled]="busy() || tooLong() || empty()">
+      <mat-icon>content_copy</mat-icon>
+      Copy &amp; open on {{ portalLabel() }}
+    </button>
+    <button
+      mat-flat-button
+      type="button"
+      class="mark-sent"
+      (click)="markSent()"
+      [disabled]="busy() || tooLong() || empty()"
+      matTooltip="Press after you sent the message on the portal"
+    >
+      <mat-icon>done_all</mat-icon>
+      Mark as sent
+    </button>
+  } @else if (isDraft()) {
     <span [matTooltip]="application()?.sendBlockedReason ?? ''">
       <button
         mat-flat-button

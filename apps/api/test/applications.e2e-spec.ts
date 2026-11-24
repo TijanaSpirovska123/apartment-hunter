@@ -142,9 +142,32 @@ describe('applications (e2e)', () => {
     it('Send is refused with a clear reason while the portal has no sender yet', async () => {
       supported.length = 0;
       const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
-      expect(draft.sendBlockedReason).toContain('Sending on wggesucht is not supported yet');
+      expect(draft).toMatchObject({ sendByHand: true, listingUrl: 'https://www.wg-gesucht.de/a.html' });
+      expect(draft.sendBlockedReason).toContain('The app cannot send on wggesucht yet');
       const res = await http().post(`/api/applications/${draft.id}/send`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(422);
-      expect(res.body.message).toContain('not supported yet');
+      expect(res.body.message).toContain('Mark as sent');
+    });
+
+    it('F4.4: without a sender the owner sends by hand and marks it sent (final text kept, no queue)', async () => {
+      supported.length = 0;
+      const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+      const body = { message: 'Hallo, von Hand gesendet.', documentIds: [docs.income] };
+      await http().post(`/api/applications/${draft.id}/mark-sent`).set('Cookie', otherCookie).send(body).expect(404);
+      await http().post(`/api/applications/${draft.id}/mark-sent`).set('Cookie', cookie).send({ message: '', documentIds: [] }).expect(400);
+
+      const marked = await http().post(`/api/applications/${draft.id}/mark-sent`).set('Cookie', cookie).send(body).expect(200);
+      expect(marked.body).toMatchObject({ status: 'sent', mode: 'manual', message: body.message, documentIds: [docs.income], queuedAt: null });
+      expect(marked.body.sentAt).not.toBeNull();
+      await http().post(`/api/applications/${draft.id}/mark-sent`).set('Cookie', cookie).send(body).expect(409);
+      await http().delete(`/api/applications/${draft.id}`).set('Cookie', cookie).expect(409); // the record stays
+      await db.application.delete({ where: { id: draft.id } });
+    });
+
+    it('F4.4: mark-sent is refused on a portal the app sends on itself', async () => {
+      const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+      expect(draft.sendByHand).toBe(false);
+      const res = await http().post(`/api/applications/${draft.id}/mark-sent`).set('Cookie', cookie).send({ message: 'Hallo', documentIds: [] }).expect(422);
+      expect(res.body.message).toContain('Use Send');
     });
 
     it('needs a saved login session on the portal, then queues it; cancel takes it back to draft', async () => {

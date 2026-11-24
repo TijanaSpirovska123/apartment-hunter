@@ -147,7 +147,7 @@ Every application is a per-portal Playwright script that fills the portal's own 
 
 - **Manual** — notification only.
 - **One-tap (default)** — the app drafts the message; you tap Apply, it sends.
-- **Auto** — sends without asking when the score clears the bar. Only on portals marked `autoApplySupported` (WG-Gesucht first; ImmoScout24 only after two stable weeks in one-tap mode).
+- **Auto** — sends without asking when the score clears the bar. Only on portals marked `autoApplySupported` (WG-Gesucht only; ImmoScout24 is sent by hand, see F4.4).
 
 The message: Claude Sonnet writes a short, polite German message from `about_text`, household, income, move-in date and the listing (asks for a viewing, mentions documents are ready). Template fallback if the LLM call fails.
 
@@ -225,6 +225,35 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - A flat that the landlord re-posts after 5 days may be notified again; that is accepted.
   - Built (`apps/worker/src/cleanup/cleanup.ts`): pg-boss queue `cleanup`, scheduled `30 3 * * *` Europe/Berlin, and run once at every worker start (pg-boss does not catch up on schedules missed while a laptop is off). One transaction: delete `crawl_runs` started more than 5 days ago, and listings with `last_seen_at` older than 5 days that have no application, no `notify`/`auto_apply` match and no notification on any match; their remaining (skipped) matches go by cascade. A search paused for over 5 days loses its old listings, and its next crawl is a baseline (F2.3), so nothing old is notified. Logs `[cleanup] removed N listing(s) …`. Verified 2026-11-18 on the dev worker: job ran at start, schedule stored.
 
+### Phase 2b — More portals (owner's decision, 2026-11-24)
+
+Add every rental site the app can reach without a block page; built now, before F4.4b. **Survey 2026-11-24** (headless, one visit per page, ≥ 8 s apart; the Freiburg results page was checked, not just the home page):
+
+| Site | Result | Decision |
+| --- | --- | --- |
+| immosuchmaschine.de | ✅ Freiburg page `/k/freiburg-im-breisgau/wohnung-mieten`, sort "Aktuellste zuerst", 7 rentals; aggregates ohne-makler.net, wohnglück.de and others; `robots.txt` allows | **F2.7** |
+| Familienheim Freiburg (cooperative) | ✅ `/wohnungen/vermietung/freiburg.php` + `umland.php`; offers published on the 1st and 15th for 3 days, apply by their form, members first; none right now | **F2.8** |
+| Bauverein Breisgau (cooperative) | ✅ `/vermietung/nicht-mitglieder.php` (membership 930 € + 400 € fee needed); none right now; main allocation via Immomio | **F2.9** |
+| ohne-makler.net | ✅ list page (3,319 private rentals in Germany); Freiburg URL to be found in its spike | **F2.10** |
+| Vonovia | ✅ `/meine-stadt/wohnungen-in-freiburg` exists | **F2.11** |
+| 1a-immobilienmarkt.de | ✅ opens; results come from a search form, URL to be found in its spike | **F2.12** |
+| immopool.de | ✅ home page only; no search links found | **F2.13**, may be dropped in its spike |
+| immobilien.de | 🚫 Cloudflare "Attention Required" (HTTP 403) on the second page | Not added (bot protection) |
+| Freiburger Stadtbau | no listings: you register once as an applicant on wohneninfreiburg.de and they offer flats | Not added (register by hand) |
+| Immowelt / Immonet | 🚫 HTTP 403 | Skipped for now, maybe later via F2.5 |
+| wohnungsboerse.net / studenten-wg.de | forward to ImmoScout24 / HousingAnywhere (furnished short stays, excluded) | Not added |
+| meinestadt.de, null-provision.de | connection errors | Not added |
+
+Expect few extra flats: the big three (ImmoScout24, Kleinanzeigen, WG-Gesucht) carry most of Freiburg. Each feature: a `pnpm spike <portal> <searchUrl>` reads the current Freiburg rentals (or the site is dropped with a note); `robots.txt` allows the pages; connector + host + search-form option + crawl queue; listings feed the same ingest, matching, swap/sublet filter and bell. Applying: Copy & open / Mark as sent (F4.4) from day one; a form sender only in its own later feature, and only where the site shows no bot protection. Same human pace. The cooperatives publish rarely: an hourly check is enough.
+
+- [ ] **F2.7 immosuchmaschine.de** (aggregator; the listing link goes to the source site; `fingerprint` merges duplicates of portals we already watch).
+- [ ] **F2.8 Familienheim Freiburg.**
+- [ ] **F2.9 Bauverein Breisgau (non-member offers).**
+- [ ] **F2.10 ohne-makler.net.**
+- [ ] **F2.11 Vonovia.**
+- [ ] **F2.12 1a-immobilienmarkt.de.**
+- [ ] **F2.13 immopool.de.**
+
 ### Phase 3 — Matching and notifications
 
 - [x] **F3.1 Hard filter** in SQL for each new listing against each active search.
@@ -256,8 +285,10 @@ One feature per prompt, in order. A feature is done only when its acceptance che
   - Built: Send (API `POST /api/applications/:id/send`) only saves the final text and documents and sets `queued` (the API never touches pg-boss); `POST :id/cancel` takes it back to draft while still queued. Worker (`apps/worker/src/apply/apply.ts`): `apply-tick` every minute claims queued applications oldest first → `sending` (`started_at`): nothing while the kill switch is on (`settings.applying_paused`, toggle on the Portals page, `GET/PUT /api/sending`), none on a portal paused after a block, one at a time per portal, at most 10 started per user per hour; each goes to the portal's `apply-<portal>` queue (one worker, concurrency 1, no retries). The send decrypts the login session, password and the chosen PDFs (helpers moved to `@apartment-hunter/db`), calls the portal's `connector.apply` (F4.3/F4.4), stores the screenshot encrypted under `uploads/screenshots/`, sets `sent` / `failed` / `needs_user` with the error, and puts the outcome in the bell. `needs_user`: portal without a sender yet, no saved login, captcha / block page / login wall (`PortalBlockedError`, also pauses the portal like a blocked crawl), or a send left `sending` for 15 min by a stopped worker (never re-sent blindly). Send is refused (422, reason shown in the dialog) for portals in no `APPLY_PORTALS` yet or without a saved login; `APPLY_PORTALS` is empty until F4.3.
 - [ ] **F4.3 WG-Gesucht applier** (first portal allowed for auto mode).
   - Built (`apps/worker/src/connectors/wggesucht-apply.ts`, `APPLY_PORTALS = ['wggesucht']`): opens `/nachricht-senden/<listing>.html` in a headless browser with the saved login (the page answers HTTP 404 even with the form, so the content decides), closes the informational "Wichtige Sicherheitstipps" dialog, fills `#message_input`, presses `button.create_new_conversation`, and counts it as sent when the page leaves `/nachricht-senden/` or shows the message in the thread; a validation error → `failed`; no confirmation → `needs_user` (check by hand, never re-sent). Deactivated listing ("Diese Anzeige ist deaktiviert") → `failed` with that reason. Logged-out page → `needs_user`, the account becomes `needs_login` and its session is cleared; captcha/block page → `PortalBlockedError` (portal paused); no form (listing offline, conversation exists) → `needs_user`. After each send the refreshed WG-Gesucht cookies (only those) are stored encrypted again, so the login lasts its ~30 days. **Text only:** attachments would upload the PDFs to the owner's WG-Gesucht file storage, and WG-Gesucht advises against sending personal documents up front; the message names the documents as ready on request. Dry run without sending: `pnpm apply-check "<listing URL>"` (verified 2026-11-23: form found, dialog closed, message filled, not sent). **Open: the first real send** (Apply → Send on a WG-Gesucht match, then check the WG-Gesucht inbox: exactly one message); tick F4.3 when it has worked. Session note: `pnpm portal-login wggesucht` must be done in its own browser window; a login with "Angemeldet bleiben" stores `login_token` / `X-Refresh-Token` valid 30 days.
-- [ ] **F4.4 ImmoScout24 applier**, one-tap only; attachments where the form offers them.
-- [ ] **F4.4b Kleinanzeigen one-tap sender** (owner's decision, 2026-11-23). One-tap only, never auto-apply (`autoApplySupported = false`): the message goes into the landlord chat only when the owner presses Send, through the same applier framework (saved login, max 10/hour, one at a time, captcha/block page → `PortalBlockedError`, portal paused). Text only, no PDFs. Accepted risk: Kleinanzeigen has bot detection, so a send could get the account flagged; human pauses between steps.
+- [x] **F4.4 ImmoScout24: Copy & open** (owner's decision, 2026-11-24; replaces the ImmoScout24 form sender). The ImmoScout24 website answers the app's headless browser with HTTP 401 "Ich bin kein Roboter" (checked 2026-11-24 on an exposé; crawling is unaffected, it uses the mobile API), and bot protection is never worked around, so the app does not send there.
+  - Built: the application DTO gets `listingUrl` and `sendByHand` (portal not in `APPLY_PORTALS`); `sendBlockedReason` for those portals is `handSendReason()` (`libs/shared/src/applying.ts`), for ImmoScout24 "ImmoScout24 blocks automated browsers, so you send this one yourself …". API `POST /api/applications/:id/mark-sent {message, documentIds}`: only a draft (409), only on a hand-send portal (422 "Use Send" otherwise), user-scoped; saves the final text and documents, sets `sent`, `mode = manual`, `sent_at`; not counted in the 10 per hour (the app sent nothing), never queued. Apply dialog on those portals: **Copy & open on ImmoScout24** (copies the message and opens the listing in a new tab inside the click, then saves the edits) and **Mark as sent** instead of Send; a hand-sent application reads "Sent by you on ImmoScout24". Documents are named in the message; attach them on the portal yourself if its form allows it. Also covers Kleinanzeigen until F4.4b.
+  - Acceptance check: on an ImmoScout24 match, Apply → Copy & open → paste and send on ImmoScout24 → Mark as sent; the Matches page shows the flat as applied, the dialog reads "Sent by you". **Passed 2026-11-24 (owner).**
+- [ ] **F4.4b Kleinanzeigen one-tap sender** (owner's decision, 2026-11-23; confirmed one-tap only 2026-11-24). One-tap only, never auto-apply (`autoApplySupported = false`): the message goes into the landlord chat only when the owner presses Send, through the same applier framework (saved login, max 10/hour, one at a time, captcha/block page → `PortalBlockedError`, portal paused). Text only, no PDFs. Accepted risk: Kleinanzeigen has bot detection, so a send could get the account flagged; human pauses between steps.
 - [ ] **F4.5 Auto-apply policy.** Only if search `auto_apply`, portal `autoApplySupported`, score ≥ `min_score`, no prior application with the same fingerprint.
 - [ ] **F4.6 Applications page.** Message, documents, status, screenshot; retry for `failed`.
 

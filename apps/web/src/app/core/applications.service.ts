@@ -9,7 +9,11 @@ export interface Application {
   id: string;
   listingId: string;
   listingTitle: string;
+  /** The listing on the portal. */
+  listingUrl: string;
   portal: string;
+  /** F4.4: no sender on this portal (ImmoScout24): copy, send on the portal yourself, then mark as sent. */
+  sendByHand: boolean;
   /** manual | one_tap | auto */
   mode: string;
   /** draft | queued | sending | sent | failed | needs_user */
@@ -54,6 +58,11 @@ export class ApplicationsService {
   /** F4.2: saves the final text and documents and queues it; the worker sends it within about a minute. */
   send(id: string, message: string, documentIds: string[]): Promise<Application> {
     return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/send`, { message, documentIds }));
+  }
+
+  /** F4.4: sent by hand on the portal; records the final text and documents as sent. */
+  markSent(id: string, message: string, documentIds: string[]): Promise<Application> {
+    return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/mark-sent`, { message, documentIds }));
   }
 
   /** Back to draft while it is still waiting in the queue. */

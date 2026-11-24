@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { canApplyOn, writeApplicationMessage } from '@apartment-hunter/shared';
+import { canApplyOn, handSendReason, writeApplicationMessage } from '@apartment-hunter/shared';
 import { PrismaService } from '../prisma.service.js';
 import { ProfileService } from '../profile/profile.service.js';
 
@@ -10,7 +10,11 @@ export interface ApplicationDto {
   id: string;
   listingId: string;
   listingTitle: string;
+  /** The listing on the portal (for "Copy & open"). */
+  listingUrl: string;
   portal: string;
+  /** F4.4: the app has no sender for this portal; the owner sends by hand and marks it sent. */
+  sendByHand: boolean;
   /** manual | one_tap | auto */
   mode: string;
   status: ApplicationStatus;
@@ -27,7 +31,7 @@ export interface ApplicationDto {
 const findRow = (prisma: PrismaService, userId: string, id: string) =>
   prisma.db.application.findFirst({
     where: { id, userId },
-    include: { listing: { select: { title: true, portal: true, city: true, landlordType: true } } },
+    include: { listing: { select: { title: true, url: true, portal: true, city: true, landlordType: true } } },
   });
 type Row = NonNullable<Awaited<ReturnType<typeof findRow>>>;
 
@@ -113,6 +117,24 @@ export class ApplicationsService {
     return this.dto(await this.find(userId, id));
   }
 
+  /**
+   * F4.4: the owner sent it by hand on the portal (ImmoScout24, or a portal without a sender yet): saves
+   * the final text and documents and records it as sent, so the flat counts as applied and the worker
+   * never touches it. Not counted towards the 10 sends per hour (the app sent nothing).
+   */
+  async markSent(userId: string, id: string, message: string, documentIds: string[]): Promise<ApplicationDto> {
+    const row = await this.find(userId, id);
+    this.assertDraft(row);
+    if (canApplyOn(row.listing.portal)) throw new UnprocessableEntityException(`Use Send: the app sends on ${row.listing.portal} itself.`);
+    await this.update(userId, id, message, documentIds);
+    const { count } = await this.prisma.db.application.updateMany({
+      where: { id, status: 'draft' },
+      data: { status: 'sent', mode: 'manual', sentAt: new Date(), error: null },
+    });
+    if (count === 0) throw new ConflictException('Only a draft can be marked as sent');
+    return this.dto(await this.find(userId, id));
+  }
+
   /** Takes a queued application back to draft, as long as the worker has not started sending it. */
   async cancel(userId: string, id: string): Promise<ApplicationDto> {
     await this.find(userId, id);
@@ -142,7 +164,7 @@ export class ApplicationsService {
   }
 
   private async sendBlockedReason(userId: string, portal: string): Promise<string | null> {
-    if (!canApplyOn(portal)) return `Sending on ${portal} is not supported yet. Open the listing and send it by hand.`;
+    if (!canApplyOn(portal)) return handSendReason(portal);
     const account = await this.prisma.db.portalAccount.findUnique({
       where: { userId_portal: { userId, portal } },
       select: { sessionStateEnc: true },
@@ -188,7 +210,9 @@ function toDto(row: Row): Omit<ApplicationDto, 'sendBlockedReason'> {
     id: row.id,
     listingId: row.listingId,
     listingTitle: row.listing.title,
+    listingUrl: row.listing.url,
     portal: row.listing.portal,
+    sendByHand: !canApplyOn(row.listing.portal),
     mode: row.mode,
     status: row.status,
     message: row.message ?? '',
