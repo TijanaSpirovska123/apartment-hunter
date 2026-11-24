@@ -34,13 +34,13 @@ export const PORTAL_OPTIONS: readonly PortalOption[] = [
     value: 'wggesucht',
     label: 'WG-Gesucht',
     host: 'wg-gesucht.de',
-    hint: 'No radius search: add one URL per town.',
+    hint: 'No radius search: one page per WG-Gesucht town inside the radius.',
   },
   {
     value: 'immosuchmaschine',
     label: 'immosuchmaschine.de',
     host: 'immosuchmaschine.de',
-    hint: 'Collects flats from smaller sites (ohne-makler.net, wohnglück.de …). One URL per town, e.g. …/k/freiburg-im-breisgau/wohnung-mieten.',
+    hint: 'Collects flats from smaller sites (ohne-makler.net, wohnglück.de …), one page per district.',
     account: false,
     sendOn: "the flat's own site",
   },
@@ -58,33 +58,33 @@ export const CHECK_INTERVAL_OPTIONS: readonly { value: CheckInterval; label: str
   { value: 'daily', label: 'Daily' },
 ];
 
-/** Towns around Freiburg the owner can pick; choosing one fills in its postcodes. */
-export const AREA_TOWNS: readonly { name: string; zips: readonly string[] }[] = [
-  {
-    name: 'Freiburg im Breisgau',
-    zips: ['79098', '79100', '79102', '79104', '79106', '79108', '79110', '79111', '79112', '79114', '79115', '79117'],
-  },
-  { name: 'Au', zips: ['79280'] },
-  { name: 'Bad Krozingen', zips: ['79189'] },
-  { name: 'Bötzingen', zips: ['79268'] },
-  { name: 'Denzlingen', zips: ['79211'] },
-  { name: 'Ebringen', zips: ['79285'] },
-  { name: 'Ehrenkirchen', zips: ['79238'] },
-  { name: 'Emmendingen', zips: ['79312'] },
-  { name: 'Glottertal', zips: ['79286'] },
-  { name: 'Gottenheim', zips: ['79288'] },
-  { name: 'Gundelfingen', zips: ['79194'] },
-  { name: 'Kirchzarten', zips: ['79199'] },
-  { name: 'March', zips: ['79232'] },
-  { name: 'Merzhausen', zips: ['79249'] },
-  { name: 'Reute', zips: ['79276'] },
-  { name: 'Schallstadt', zips: ['79227'] },
-  { name: 'Stegen', zips: ['79252'] },
-  { name: 'Teningen', zips: ['79331'] },
-  { name: 'Umkirch', zips: ['79224'] },
-  { name: 'Vörstetten', zips: ['79279'] },
-  { name: 'Waldkirch', zips: ['79183'] },
-];
+/** F1.7: radii offered for a search's place. */
+export const SEARCH_RADII_KM = [5, 10, 15, 20, 30, 50] as const;
+
+/** A town of a postcode area, as GET /api/places returns it. */
+export interface Place {
+  zip: string;
+  name: string;
+  district: string;
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+/** What a search stores of its place. */
+export interface SearchPlace {
+  zip: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+/** F1.7: the pages a search would read. */
+export interface SourcesPreview {
+  sources: { portal: Portal; url: string; origin: 'place' | 'extra' }[];
+  /** Portals whose URL is found on the first check (Kleinanzeigen looks the town up itself). */
+  pending: Portal[];
+}
 
 export interface SearchInput {
   name: string;
@@ -99,6 +99,9 @@ export interface SearchInput {
   areaZips: string[];
   description: string | null;
   portals: Portal[];
+  /** F1.7: the portals are searched around it; flats further away than `radiusKm` are never notified. */
+  place: SearchPlace | null;
+  radiusKm: number | null;
   checkInterval: CheckInterval;
   autoApply: boolean;
   minScore: number;
@@ -144,6 +147,15 @@ export class SearchesService {
 
   setActive(id: string, active: boolean): Promise<Search> {
     return firstValueFrom(this.http.patch<Search>(`/api/searches/${encodeURIComponent(id)}/active`, { active }));
+  }
+
+  /** F1.7: towns and postcodes for the place field. */
+  places(query: string): Promise<Place[]> {
+    return firstValueFrom(this.http.get<Place[]>('/api/places', { params: { q: query } }));
+  }
+
+  previewSources(portals: Portal[], place: SearchPlace, radiusKm: number): Promise<SourcesPreview> {
+    return firstValueFrom(this.http.post<SourcesPreview>('/api/searches/preview-sources', { portals, place, radiusKm }));
   }
 
   remove(id: string): Promise<void> {

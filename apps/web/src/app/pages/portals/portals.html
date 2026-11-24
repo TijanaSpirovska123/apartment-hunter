@@ -5,9 +5,8 @@
 <header class="head">
   <h1>Portals</h1>
   <p class="muted">
-    The search URLs the app reads on each portal, shared by all your searches: each search's own area, rent, rooms
-    and m² decide what you are notified about. Create accounts yourself on the portal; the app never signs up for
-    you. Passwords and logins are stored encrypted and are never shown again.
+    Your logins on each portal, and optional extra search URLs. Create accounts yourself on the portal; the app never
+    signs up for you. Passwords and logins are stored encrypted and are never shown again.
   </p>
 </header>
 
@@ -51,8 +50,11 @@
     <mat-card-content>
       @if (urls()[portal.value]; as list) {
         <section class="urls">
-          <h3>Search URLs</h3>
-          <p class="muted hint">{{ portal.hint }} Sorted by newest. Swap offers and short-term sublets are never notified.</p>
+          <h3>Extra search URLs <span class="muted">(optional)</span></h3>
+          <p class="muted hint">
+            Each search builds its own URLs from its place and radius. Add a {{ portal.label }} search URL here only for
+            something that does not cover, sorted by newest; it is read for every search that ticks {{ portal.label }}.
+          </p>
           <mat-form-field appearance="outline" class="url-list">
             <mat-label>One URL per line</mat-label>
             <textarea
@@ -67,16 +69,9 @@
               <mat-error>Every line must be a link on {{ portal.host }}.</mat-error>
             } @else if (urlForms[portal.value].hasError('tooMany')) {
               <mat-error>At most {{ maxUrls }} URLs.</mat-error>
-            } @else if (list.urls.length === 0) {
-              <mat-hint>No URL: nothing is read on {{ portal.label }}.</mat-hint>
             }
           </mat-form-field>
           <div class="url-actions">
-            @if (missingDefaults(portal.value) > 0) {
-              <button mat-button type="button" (click)="addDefaults(portal.value)" [disabled]="busy() === portal.value">
-                <mat-icon>playlist_add</mat-icon> Add default URLs ({{ missingDefaults(portal.value) }})
-              </button>
-            }
             <button
               mat-flat-button
               type="button"

@@ -6,11 +6,17 @@ export type CrawlStatus = 'ok' | 'empty' | 'blocked' | 'error';
 
 export type CrawlOutcome =
   | { status: 'skipped'; reason: string }
+  | { status: 'located'; town: string; locationId: number | null }
   | { status: CrawlStatus; found: number; new: number; baseline: boolean };
 
 export interface CrawlDeps {
-  /** F1.6: the URLs to crawl right now (re-read per job, so pausing or removing works within one cycle). */
-  currentTargets(): Promise<CrawlTarget[]>;
+  /** The URLs to crawl and towns to look up right now (re-read per job, so pausing works within one cycle). */
+  currentPlan(): Promise<{ targets: CrawlTarget[]; lookups: string[] }>;
+  /**
+   * F1.7: looks a town up on the portal and stores the result (null: the portal knows no such town).
+   * @throws PortalBlockedError on a captcha or block page.
+   */
+  locate(portal: CrawlPortal, town: string): Promise<number | null>;
   /** F2.4: end of the portal's pause after a block page, or null when it is not paused. */
   pausedUntil(portal: CrawlPortal): Promise<Date | null>;
   /** Start of the latest crawl of this URL, if any. */
@@ -40,7 +46,9 @@ export interface CrawlDeps {
  * is the retry.
  */
 export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<CrawlOutcome> {
-  const reason = skipReason(await deps.currentTargets(), job);
+  const plan = await deps.currentPlan();
+  if (job.locate !== undefined) return runLookup(job.portal, job.locate, plan.lookups, deps);
+  const reason = skipReason(plan.targets, job);
   if (reason) {
     deps.log(`[crawl] ${job.portal} ${shortUrl(job.url)} skipped: ${reason}`);
     return { status: 'skipped', reason };
@@ -84,4 +92,35 @@ export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<Craw
       (outcome.error ? ` — ${outcome.error}` : ''),
   );
   return { status: outcome.status, found: outcome.found, new: outcome.new, baseline };
+}
+
+/** F1.7: one town lookup (Kleinanzeigen's location id). Never throws, like a crawl. */
+async function runLookup(portal: CrawlPortal, town: string, needed: string[], deps: CrawlDeps): Promise<CrawlOutcome> {
+  if (!needed.includes(town)) {
+    deps.log(`[crawl] ${portal} lookup “${town}” skipped: no longer needed`);
+    return { status: 'skipped', reason: 'no longer needed' };
+  }
+  const pausedUntil = await deps.pausedUntil(portal);
+  if (pausedUntil) {
+    const why = `portal paused after a block page until ${pausedUntil.toISOString().slice(11, 16)} UTC`;
+    deps.log(`[crawl] ${portal} lookup “${town}” skipped: ${why}`);
+    return { status: 'skipped', reason: why };
+  }
+  try {
+    const locationId = await deps.locate(portal, town);
+    deps.log(
+      locationId === null
+        ? `[crawl] ${portal} does not know “${town}”; asked again in a day`
+        : `[crawl] ${portal} “${town}” is location ${locationId}; its search URL is crawled from the next tick`,
+    );
+    return { status: 'located', town, locationId };
+  } catch (error) {
+    if (isPortalBlockedError(error)) {
+      deps.log(`[crawl] ${portal} lookup “${town}”: blocked — ${error.reason}`);
+      await deps.onBlocked(portal, error.reason.slice(0, 500));
+      return { status: 'skipped', reason: `blocked: ${error.reason}` };
+    }
+    deps.log(`[crawl] ${portal} lookup “${town}” failed: ${(error as Error).message}`);
+    return { status: 'skipped', reason: 'lookup failed' };
+  }
 }

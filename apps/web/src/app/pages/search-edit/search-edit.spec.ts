@@ -3,8 +3,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import type { Search } from '../../core/searches.service';
-import { parseZips, SearchEditPage, zipsForTowns } from './search-edit';
+import type { Place, Search } from '../../core/searches.service';
+import { parseTowns, parseZips, SearchEditPage, shortUrl } from './search-edit';
+
+const freiburg = { zip: '79098', name: 'Freiburg im Breisgau', lat: 47.9942, lng: 7.847 };
+const leipzig: Place = { zip: '04109', name: 'Leipzig', district: 'Kreisfreie Stadt Leipzig', lat: 51.342, lng: 12.3747, label: '04109 Leipzig' };
 
 const stored: Search = {
   id: 's1',
@@ -20,6 +23,8 @@ const stored: Search = {
   areaZips: ['79211', '79999'],
   description: null,
   portals: ['wggesucht'],
+  place: freiburg,
+  radiusKm: 20,
   checkInterval: 'hourly',
   autoApply: false,
   minScore: 70,
@@ -28,23 +33,18 @@ const stored: Search = {
   matchCount: 0,
 };
 
-const portalUrls = [
-  { portal: 'immoscout24', urls: ['https://www.immobilienscout24.de/Suche/x'], defaults: [] },
-  { portal: 'kleinanzeigen', urls: [], defaults: [] },
-  { portal: 'wggesucht', urls: [], defaults: [] },
-];
-
-describe('postcode helpers', () => {
-  it('parses commas, spaces and semicolons', () => {
+describe('form helpers', () => {
+  it('parses postcodes separated by commas, spaces and semicolons', () => {
     expect(parseZips('79098, 79100 79102;79104\n')).toEqual(['79098', '79100', '79102', '79104']);
   });
 
-  it("fills in the chosen towns' postcodes and keeps manual ones", () => {
-    expect(zipsForTowns(['Denzlingen', 'Waldkirch'], ['79999'])).toEqual(['79183', '79211', '79999']);
+  it('parses towns separated by commas, semicolons or lines, without repeats', () => {
+    expect(parseTowns('Leipzig, Markkleeberg;\nTaucha, Leipzig')).toEqual(['Leipzig', 'Markkleeberg', 'Taucha']);
+    expect(parseTowns('  ')).toEqual([]);
   });
 
-  it('drops the postcodes of a town that was deselected', () => {
-    expect(zipsForTowns(['Waldkirch'], ['79183', '79211'])).toEqual(['79183']);
+  it('shortens URLs for the list of pages read', () => {
+    expect(shortUrl('https://www.wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html')).toBe('wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html');
   });
 });
 
@@ -69,37 +69,46 @@ describe('SearchEditPage', () => {
     return { fixture, page: fixture.componentInstance, el: fixture.nativeElement as HTMLElement };
   }
 
-  const settle = () => new Promise((resolve) => setTimeout(resolve));
+  const settle = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it('creates a search with the default 4-minute interval and fills postcodes from towns', async () => {
+  it('creates a search around a place picked from the suggestions (F1.7)', async () => {
     const { page } = await setup(null);
-    const form = page['form'];
-    form.patchValue({ name: 'Freiburg', maxRentEur: 1200 });
-    form.controls.areaPlaces.setValue(['Freiburg im Breisgau', 'Denzlingen']);
-    expect(parseZips(form.controls.areaZips.value)).toContain('79211');
+    page['form'].patchValue({ name: 'Leipzig', maxRentEur: 900, areaPlaces: 'Leipzig, Markkleeberg', radiusKm: 10 });
+    page['placeQuery'].setValue('leip');
+    await settle(250);
+    http.expectOne((r) => r.url === '/api/places' && r.params.get('q') === 'leip').flush([leipzig]);
+    await settle();
+    expect(page['placeOptions']()).toEqual([leipzig]);
+    page['pickPlace'](leipzig);
     page['togglePortal']('kleinanzeigen', true);
 
     const done = page.save();
     const req = http.expectOne('/api/searches');
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toMatchObject({
-      name: 'Freiburg',
-      maxRentEur: 1200,
+      name: 'Leipzig',
+      maxRentEur: 900,
       checkInterval: '4min',
-      areaPlaces: ['Freiburg im Breisgau', 'Denzlingen'],
+      place: { zip: '04109', name: 'Leipzig', lat: 51.342, lng: 12.3747 },
+      radiusKm: 10,
+      areaPlaces: ['Leipzig', 'Markkleeberg'],
+      areaZips: [],
       portals: ['kleinanzeigen'],
     });
-    expect(req.request.body).not.toHaveProperty('portalSearchUrls'); // F1.6: URLs are on the Portals page
-    expect(req.request.body.areaZips).toHaveLength(13);
-    req.flush({ ...stored, name: 'Freiburg' });
+    req.flush({ ...stored, name: 'Leipzig' });
     await done;
   });
 
-  it('does not send while a range is upside down or no portal is chosen', async () => {
+  it('does not send without a picked place, with a range upside down or without a portal', async () => {
     const { page } = await setup(null);
     const form = page['form'];
-    form.patchValue({ name: 'x', minRooms: 4, maxRooms: 2 });
+    form.patchValue({ name: 'x' });
     page['togglePortal']('immoscout24', true);
+    page['placeQuery'].setValue('Leipzig'); // typed, but no suggestion picked
+    await page.save();
+
+    page['pickPlace'](leipzig);
+    form.patchValue({ minRooms: 4, maxRooms: 2 });
     await page.save();
     expect(page['rangeError']('maxRooms')).toBe(true);
 
@@ -109,28 +118,50 @@ describe('SearchEditPage', () => {
     http.expectNone('/api/searches');
   });
 
-  it('loads a stored search without overwriting its postcodes, and saves with PUT', async () => {
-    const { page } = await setup('s1');
+  it('typing over a picked place clears it until a new one is picked', async () => {
+    const { page } = await setup(null);
+    page['pickPlace'](leipzig);
+    page['placeQuery'].setValue('Hamb');
+    await settle(250);
+    expect(page['form'].controls.place.value).toBeNull();
+    http.expectOne((r) => r.url === '/api/places').flush([]);
+  });
+
+  it('loads a stored search with its place, previews what it reads, and saves with PUT', async () => {
+    const { fixture, page, el } = await setup('s1');
     http.expectOne('/api/searches/s1').flush(stored);
     await settle();
     expect(page['form'].controls.areaZips.value).toBe('79211, 79999');
+    expect(page['form'].controls.areaPlaces.value).toBe('Denzlingen');
+    expect(page['placeQuery'].value).toBe('79098 Freiburg im Breisgau');
+
+    const preview = http.expectOne('/api/searches/preview-sources');
+    expect(preview.request.body).toEqual({ portals: ['wggesucht'], place: freiburg, radiusKm: 20 });
+    preview.flush({
+      sources: [{ portal: 'wggesucht', url: 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html', origin: 'place' }],
+      pending: [],
+    });
+    await settle();
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Reads 1 page(s)');
+    expect(el.textContent).toContain('wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html');
 
     const done = page.save();
     const req = http.expectOne('/api/searches/s1');
     expect(req.request.method).toBe('PUT');
-    expect(req.request.body).toMatchObject({ checkInterval: 'hourly', areaZips: ['79211', '79999'], portals: ['wggesucht'] });
+    expect(req.request.body).toMatchObject({ checkInterval: 'hourly', areaZips: ['79211', '79999'], place: freiburg, radiusKm: 20 });
     req.flush(stored);
     await done;
   });
 
-  it('says per ticked portal how many URLs the Portals page has, and warns when there is none (F1.6)', async () => {
-    const { fixture, page, el } = await setup(null);
-    http.expectOne('/api/portal-urls').flush(portalUrls);
+  it('says when a portal has nothing within the radius, and when Kleinanzeigen is looked up first', async () => {
+    const { fixture, el } = await setup('s1');
+    http.expectOne('/api/searches/s1').flush({ ...stored, portals: ['wggesucht', 'kleinanzeigen'] });
     await settle();
-    page['togglePortal']('immoscout24', true);
-    page['togglePortal']('wggesucht', true);
+    http.expectOne('/api/searches/preview-sources').flush({ sources: [], pending: ['kleinanzeigen'] });
+    await settle();
     fixture.detectChanges();
-    expect(el.textContent).toContain('Read from 1 URL(s) on the Portals page.');
-    expect(el.querySelector('.warn')?.textContent).toContain('No search URL for WG-Gesucht yet');
+    expect(el.querySelector('.warn')?.textContent).toContain('WG-Gesucht has no page within 20 km of Freiburg im Breisgau');
+    expect(el.textContent).toContain('is looked up on Kleinanzeigen at the first check');
   });
 });

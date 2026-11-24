@@ -32,15 +32,3 @@ describe('crawl portals', () => {
     expect(isCrawlPortal('immonet')).toBe(false);
   });
 });
-
-describe('default portal URLs (F1.6)', () => {
-  it('has valid URLs for every crawled portal', async () => {
-    const { CRAWL_PORTALS, DEFAULT_PORTAL_URLS, MAX_PORTAL_URLS } = await import('./search.js');
-    for (const portal of CRAWL_PORTALS) {
-      const urls = DEFAULT_PORTAL_URLS[portal];
-      expect(urls.length).toBeGreaterThan(0);
-      expect(urls.length).toBeLessThanOrEqual(MAX_PORTAL_URLS);
-      for (const url of urls) expect(isPortalSearchUrl(portal, url)).toBe(true);
-    }
-  });
-});

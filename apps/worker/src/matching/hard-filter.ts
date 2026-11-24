@@ -1,3 +1,4 @@
+import { distanceKm, type LatLng } from '@apartment-hunter/shared/geo';
 import { EXCLUSION_LABELS, type Exclusion } from '../ingest/exclusion.js';
 
 /** The listing columns the hard filter reads. Numbers may be Prisma Decimals; unknown values are null. */
@@ -10,6 +11,8 @@ export interface FilterListing {
   coldRentEur: number | null;
   warmRentEur: number | null;
   exclusion: string | null;
+  /** F1.7: where the flat is (its coordinates, else its postcode's or town's centre); null when unknown. */
+  location: LatLng | null;
 }
 
 export interface FilterSearch {
@@ -21,6 +24,9 @@ export interface FilterSearch {
   maxRentEur: number | null;
   areaZips: string[];
   areaPlaces: string[];
+  /** F1.7: the search's place and radius; null for a search without one. */
+  centre: LatLng | null;
+  radiusKm: number | null;
 }
 
 const eur = (n: number) => `${n.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €`;
@@ -42,11 +48,25 @@ function rangeReason(label: string, value: number | null, min: number | null, ma
  * listings have no coordinates. A listing with neither postcode nor town passes.
  */
 function areaReason(l: FilterListing, s: FilterSearch): string | null {
+  const radius = radiusReason(l, s);
+  if (radius) return radius;
   if (l.zip && s.areaZips.length > 0) return s.areaZips.includes(l.zip) ? null : `postcode ${l.zip} outside the area`;
   const place = [l.city, l.address].filter(Boolean).join(' ');
   if (!place || s.areaPlaces.length === 0) return null;
   const where = fold(place);
   return s.areaPlaces.some((p) => where.includes(fold(p))) ? null : `${l.city ?? l.address} outside the area`;
+}
+
+/**
+ * F1.7: a search with a place takes flats within its radius. A flat whose place is unknown passes, like any
+ * unknown value. Towns or postcodes listed in the search narrow it further (areaReason).
+ */
+function radiusReason(l: FilterListing, s: FilterSearch): string | null {
+  if (!s.centre || !s.radiusKm || !l.location) return null;
+  const km = distanceKm(s.centre, l.location);
+  if (km <= s.radiusKm) return null;
+  const where = l.zip ? `${l.zip}${l.city ? ` ${l.city}` : ''}` : (l.city ?? l.address ?? 'the flat');
+  return `${where} is ${Math.round(km)} km away (more than ${s.radiusKm} km)`;
 }
 
 /**

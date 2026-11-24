@@ -18,10 +18,10 @@ const WG_FREIBURG = 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau
 const WG_EMMENDINGEN = 'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html';
 const ISM = 'https://www.immosuchmaschine.de/k/freiburg-im-breisgau/wohnung-mieten';
 const portalUrls = [
-  { portal: 'immoscout24', urls: [], defaults: [] },
-  { portal: 'kleinanzeigen', urls: [], defaults: [] },
-  { portal: 'wggesucht', urls: [WG_EMMENDINGEN], defaults: [WG_FREIBURG] },
-  { portal: 'immosuchmaschine', urls: [ISM], defaults: [ISM] },
+  { portal: 'immoscout24', urls: [] },
+  { portal: 'kleinanzeigen', urls: [] },
+  { portal: 'wggesucht', urls: [WG_EMMENDINGEN] },
+  { portal: 'immosuchmaschine', urls: [ISM] },
 ];
 
 describe('PortalsPage', () => {
@@ -96,8 +96,6 @@ describe('PortalsPage', () => {
     expect(ism.querySelector('.status')).toBeNull();
     const immowelt = cards.find((c) => c.textContent?.includes('Immowelt'))!;
     expect(immowelt.querySelector('textarea')).toBeNull(); // never crawled
-    const wgCard = cards.find((c) => c.textContent?.includes('WG-Gesucht'))!;
-    expect(wgCard.textContent).toContain('Add default URLs (1)');
   });
 
   it('saves the URL list one per line, and refuses links on another site', async () => {
@@ -112,18 +110,7 @@ describe('PortalsPage', () => {
     const req = http.expectOne('/api/portal-urls/wggesucht');
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({ urls: [WG_EMMENDINGEN, WG_FREIBURG] });
-    req.flush({ portal: 'wggesucht', urls: [WG_EMMENDINGEN, WG_FREIBURG], defaults: [WG_FREIBURG] });
+    req.flush({ portal: 'wggesucht', urls: [WG_EMMENDINGEN, WG_FREIBURG] });
     await done;
-    expect(page['missingDefaults']('wggesucht')).toBe(0);
-  });
-
-  it('adds the missing default URLs', async () => {
-    const { page } = await render([]);
-    const done = page.addDefaults('wggesucht');
-    const req = http.expectOne('/api/portal-urls/wggesucht/defaults');
-    expect(req.request.method).toBe('POST');
-    req.flush({ portal: 'wggesucht', urls: [WG_EMMENDINGEN, WG_FREIBURG], defaults: [WG_FREIBURG] });
-    await done;
-    expect(page['urlForms'].wggesucht.value).toBe(`${WG_EMMENDINGEN}\n${WG_FREIBURG}`);
   });
 });

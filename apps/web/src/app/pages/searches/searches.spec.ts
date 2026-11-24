@@ -20,6 +20,8 @@ const search: Search = {
   areaZips: ['79098', '79211'],
   description: 'Balkon',
   portals: ['immoscout24', 'wggesucht'],
+  place: null,
+  radiusKm: null,
   checkInterval: '4min',
   autoApply: false,
   minScore: 70,
@@ -29,9 +31,9 @@ const search: Search = {
 };
 
 const portalUrls = [
-  { portal: 'immoscout24', urls: ['https://www.immobilienscout24.de/Suche/x'], defaults: [] },
-  { portal: 'kleinanzeigen', urls: [], defaults: [] },
-  { portal: 'wggesucht', urls: [], defaults: [] },
+  { portal: 'immoscout24', urls: ['https://www.immobilienscout24.de/Suche/x'] },
+  { portal: 'kleinanzeigen', urls: [] },
+  { portal: 'wggesucht', urls: [] },
 ];
 
 describe('SearchesPage', () => {
@@ -65,9 +67,15 @@ describe('SearchesPage', () => {
     expect(el.querySelector('.last-crawl')?.textContent).toMatch(/16\.11\.2026 \d\d:04/);
   });
 
-  it('warns about selected portals that have no search URL', async () => {
+  it('warns about portals of a search without a place that have no extra URL either', async () => {
     const { el } = await render([search]);
-    expect(el.querySelector('.warn')?.textContent).toContain('No search URL for WG-Gesucht');
+    expect(el.querySelector('.warn')?.textContent).toContain('No place set, and no extra URL for WG-Gesucht');
+  });
+
+  it('shows the place and radius of a search that has one, without a warning (F1.7)', async () => {
+    const { el } = await render([{ ...search, areaPlaces: [], place: { zip: '04109', name: 'Leipzig', lat: 51.342, lng: 12.3747 }, radiusKm: 10 }]);
+    expect(el.querySelector('.towns')?.textContent).toContain('Leipzig · 10 km');
+    expect(el.querySelector('.warn')).toBeNull();
   });
 
   it('shows "Not yet" before the first crawl', async () => {

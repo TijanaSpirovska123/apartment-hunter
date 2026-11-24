@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Put } from '@nestjs/common';
 import { CRAWL_PORTALS, isPortalSearchUrl, MAX_PORTAL_URLS } from '@apartment-hunter/shared';
 import { z } from 'zod';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator.js';
@@ -19,7 +19,7 @@ const urlsSchema = z.object({
     .transform((urls) => [...new Set(urls.filter((u) => u.length > 0))]),
 });
 
-/** F1.6: the portal search URLs the crawler reads, once per user (Portals page). Searches only tick portals. */
+/** F1.6: extra portal search URLs, once per user (Portals page). F1.7 builds each search's own from its place. */
 @Controller('portal-urls')
 export class PortalUrlsController {
   constructor(private readonly portalUrls: PortalUrlsService) {}
@@ -41,14 +41,5 @@ export class PortalUrlsController {
     const wrong = body.urls.filter((url) => !isPortalSearchUrl(portal, url));
     if (wrong.length > 0) throw new BadRequestException(`Not a ${portal} search URL: ${wrong.join(', ')}`);
     return this.portalUrls.replace(user.id, portal, body.urls);
-  }
-
-  @Post(':portal/defaults')
-  @HttpCode(200)
-  addDefaults(
-    @CurrentUser() user: AuthUser,
-    @Param('portal', { schema: portalParam }) portal: CrawlPortal,
-  ): Promise<PortalUrlsDto> {
-    return this.portalUrls.addDefaults(user.id, portal);
   }
 }

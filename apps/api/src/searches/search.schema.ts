@@ -3,6 +3,14 @@ import { z } from 'zod';
 
 const bound = (schema: z.ZodNumber) => schema.nullable();
 
+/** F1.7: a postcode area's town, as picked from GET /api/places. Germany only. */
+export const placeSchema = z.object({
+  zip: z.string().regex(/^\d{5}$/, 'postcode must be 5 digits'),
+  name: z.string().trim().min(1).max(120),
+  lat: z.number().min(47).max(55.2),
+  lng: z.number().min(5.5).max(15.5),
+});
+
 /** Body of POST /api/searches and PUT /api/searches/:id. */
 export const searchSchema = z
   .object({
@@ -23,6 +31,9 @@ export const searchSchema = z
       .nullable()
       .transform((v) => (v === '' ? null : v)),
     portals: z.array(z.enum(PORTALS)).min(1).max(PORTALS.length),
+    /** F1.7: the place the portal URLs are built around, and the area check's radius. */
+    place: placeSchema.nullable().default(null),
+    radiusKm: z.int().min(1).max(200).nullable().default(null),
     checkInterval: z.enum(CHECK_INTERVALS),
     autoApply: z.boolean(),
     minScore: z.int().min(0).max(100),
@@ -39,6 +50,9 @@ export const searchSchema = z
         ctx.addIssue({ code: 'custom', path: [max], message: `${max} must not be below ${min}` });
       }
     }
+    if ((s.place === null) !== (s.radiusKm === null)) {
+      ctx.addIssue({ code: 'custom', path: ['radiusKm'], message: 'a place needs a radius, and a radius a place' });
+    }
     if (new Set(s.portals).size !== s.portals.length) {
       ctx.addIssue({ code: 'custom', path: ['portals'], message: 'each portal only once' });
     }
@@ -49,5 +63,12 @@ export const searchSchema = z
     areaPlaces: [...new Set(s.areaPlaces)],
     areaZips: [...new Set(s.areaZips)].sort(),
   }));
+
+/** Body of POST /api/searches/preview-sources. */
+export const previewSchema = z.object({
+  portals: z.array(z.enum(PORTALS)).max(PORTALS.length),
+  place: placeSchema,
+  radiusKm: z.int().min(1).max(200),
+});
 
 export const activeSchema = z.object({ active: z.boolean() });

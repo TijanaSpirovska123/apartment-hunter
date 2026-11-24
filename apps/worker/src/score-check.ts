@@ -1,4 +1,5 @@
 import { stdin, stdout } from 'node:process';
+import { locateListing } from '@apartment-hunter/shared/geo';
 import { createInterface } from 'node:readline/promises';
 import { createPrismaClient } from '@apartment-hunter/db';
 import { loadRootEnv } from './env.js';
@@ -57,8 +58,20 @@ async function main() {
     });
     const passes = (l: (typeof recent)[number]) =>
       hardFilter(
-        { ...l, rooms: num(l.rooms), m2: num(l.m2), coldRentEur: num(l.coldRentEur), warmRentEur: num(l.warmRentEur) },
-        { ...search, minRooms: num(search.minRooms), maxRooms: num(search.maxRooms) },
+        {
+          ...l,
+          rooms: num(l.rooms),
+          m2: num(l.m2),
+          coldRentEur: num(l.coldRentEur),
+          warmRentEur: num(l.warmRentEur),
+          location: locateListing({ ...l, lat: num(l.lat), lng: num(l.lng) }),
+        },
+        {
+          ...search,
+          minRooms: num(search.minRooms),
+          maxRooms: num(search.maxRooms),
+          centre: search.centerLat !== null && search.centerLng !== null ? { lat: search.centerLat, lng: search.centerLng } : null,
+        },
       ).length === 0;
     const sample = [...recent.filter(passes), ...recent.filter((l) => !passes(l))].slice(0, SAMPLE);
     if (sample.length < SAMPLE) {

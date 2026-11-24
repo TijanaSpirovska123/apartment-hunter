@@ -1,24 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@apartment-hunter/db';
-import { CRAWL_PORTALS, DEFAULT_PORTAL_URLS } from '@apartment-hunter/shared';
+import { CRAWL_PORTALS } from '@apartment-hunter/shared';
 import { PrismaService } from '../prisma.service.js';
 
 export type CrawlPortal = (typeof CRAWL_PORTALS)[number];
 
-/** F1.6: one portal's search URLs on the Portals page. */
+/**
+ * F1.6: one portal's extra search URLs on the Portals page, read for every search of the user that ticks the
+ * portal. Optional since F1.7: each search's own URLs are built from its place and radius.
+ */
 export interface PortalUrlsDto {
   portal: CrawlPortal;
   urls: string[];
-  /** The built-in URLs for the Freiburg region ("Add default URLs"). */
-  defaults: string[];
-}
-
-/** Gives a new user the default URLs of every crawled portal. Used at sign-up, inside its transaction. */
-export async function addDefaultPortalUrls(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-  await tx.portalUrl.createMany({
-    data: CRAWL_PORTALS.flatMap((portal) => DEFAULT_PORTAL_URLS[portal].map((url) => ({ userId, portal, url }))),
-    skipDuplicates: true,
-  });
 }
 
 @Injectable()
@@ -34,7 +26,6 @@ export class PortalUrlsService {
     return CRAWL_PORTALS.map((portal) => ({
       portal,
       urls: rows.filter((r) => r.portal === portal).map((r) => r.url),
-      defaults: [...DEFAULT_PORTAL_URLS[portal]],
     }));
   }
 
@@ -43,15 +34,6 @@ export class PortalUrlsService {
     await this.prisma.db.$transaction(async (tx) => {
       await tx.portalUrl.deleteMany({ where: { userId, portal, url: { notIn: urls } } });
       await tx.portalUrl.createMany({ data: urls.map((url) => ({ userId, portal, url })), skipDuplicates: true });
-    });
-    return this.one(userId, portal);
-  }
-
-  /** Adds the default URLs that are missing; keeps the owner's own. */
-  async addDefaults(userId: string, portal: CrawlPortal): Promise<PortalUrlsDto> {
-    await this.prisma.db.portalUrl.createMany({
-      data: DEFAULT_PORTAL_URLS[portal].map((url) => ({ userId, portal, url })),
-      skipDuplicates: true,
     });
     return this.one(userId, portal);
   }

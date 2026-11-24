@@ -67,3 +67,23 @@ form {
 .error {
   color: var(--mat-sys-error);
 }
+
+.district {
+  margin-left: 8px;
+  font-size: 12px;
+}
+
+.sources {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+
+  a {
+    color: var(--app-primary);
+  }
+}
+
+.warn {
+  color: #f0b429;
+}

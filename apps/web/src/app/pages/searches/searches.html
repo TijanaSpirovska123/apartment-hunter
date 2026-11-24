@@ -24,7 +24,14 @@
     <mat-card-content>
       <p class="towns">
         <mat-icon inline>place</mat-icon>
-        {{ search.areaPlaces.length ? search.areaPlaces.join(', ') : 'Any town' }}
+        @if (search.place; as place) {
+          {{ place.name }} · {{ search.radiusKm }} km
+          @if (search.areaPlaces.length) {
+            (only {{ search.areaPlaces.join(', ') }})
+          }
+        } @else {
+          {{ search.areaPlaces.length ? search.areaPlaces.join(', ') : 'Any town' }}
+        }
       </p>
       <mat-chip-set aria-label="Portals">
         @for (portal of search.portals; track portal) {
@@ -34,7 +41,7 @@
       @if (portalsWithoutUrl(search).length) {
         <p class="warn">
           <mat-icon inline>warning</mat-icon>
-          No search URL for {{ portalsWithoutUrl(search) }} on the <a routerLink="/portals">Portals page</a>: nothing is read there yet.
+          No place set, and no extra URL for {{ portalsWithoutUrl(search) }} on the <a routerLink="/portals">Portals page</a>: nothing is read there. <a [routerLink]="['/searches', search.id]">Set a place</a>.
         </p>
       }
       <dl class="stats">

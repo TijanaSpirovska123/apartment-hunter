@@ -144,4 +144,57 @@ describe('searches (e2e)', () => {
     await http().delete(`/api/searches/${body.id}`).set('Cookie', otherCookie).expect(404);
     await http().get(`/api/searches/${body.id}`).set('Cookie', cookie).expect(200);
   });
+
+  describe('place and radius (F1.7)', () => {
+    const leipzig = { zip: '04109', name: 'Leipzig', lat: 51.342, lng: 12.3747 };
+
+    it('stores the place and radius and gives them back', async () => {
+      const { body } = await http()
+        .post('/api/searches')
+        .set('Cookie', cookie)
+        .send({ ...freiburgArea, name: 'Leipzig', areaPlaces: [], areaZips: [], place: leipzig, radiusKm: 10 })
+        .expect(201);
+      expect(body).toMatchObject({ place: leipzig, radiusKm: 10 });
+      const cleared = await http()
+        .put(`/api/searches/${body.id}`)
+        .set('Cookie', cookie)
+        .send({ ...freiburgArea, place: null, radiusKm: null })
+        .expect(200);
+      expect(cleared.body).toMatchObject({ place: null, radiusKm: null });
+    });
+
+    it.each([
+      ['a place without a radius', { place: leipzig, radiusKm: null }],
+      ['a radius without a place', { place: null, radiusKm: 10 }],
+      ['a place outside Germany', { place: { ...leipzig, lat: 40 }, radiusKm: 10 }],
+      ['a radius over 200 km', { place: leipzig, radiusKm: 500 }],
+    ])('rejects %s with 400', async (_, change) => {
+      await http().post('/api/searches').set('Cookie', cookie).send({ ...freiburgArea, ...change }).expect(400);
+    });
+
+    it('previews the URLs a place reads; Kleinanzeigen is looked up on the first check', async () => {
+      const { body } = await http()
+        .post('/api/searches/preview-sources')
+        .set('Cookie', cookie)
+        .send({ portals: ['immoscout24', 'wggesucht', 'kleinanzeigen'], place: leipzig, radiusKm: 10 })
+        .expect(200);
+      expect(body.sources).toEqual(
+        expect.arrayContaining([
+          {
+            portal: 'immoscout24',
+            url: 'https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=51.34200;12.37470;10.0',
+            origin: 'place',
+          },
+          { portal: 'wggesucht', url: 'https://www.wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html', origin: 'place' },
+        ]),
+      );
+      expect(body.pending).toEqual(['kleinanzeigen']);
+    });
+
+    it('finds places by postcode or town name', async () => {
+      const { body } = await http().get('/api/places?q=04109').set('Cookie', cookie).expect(200);
+      expect(body[0]).toMatchObject({ zip: '04109', name: 'Leipzig', label: '04109 Leipzig' });
+      await http().get('/api/places?q=04109').expect(401);
+    });
+  });
 });

@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { debounceTime, merge } from 'rxjs';
 import {
+  FormControl,
   NonNullableFormBuilder,
   ReactiveFormsModule,
   Validators,
@@ -9,6 +11,7 @@ import {
   type ValidationErrors,
   type ValidatorFn,
 } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -20,34 +23,39 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { PortalUrlsService } from '../../core/portal-urls.service';
 import {
-  AREA_TOWNS,
   CHECK_INTERVAL_OPTIONS,
   PORTAL_OPTIONS,
   SearchesService,
+  SEARCH_RADII_KM,
   type CheckInterval,
+  type Place,
   type Portal,
   type Search,
   type SearchInput,
+  type SearchPlace,
+  type SourcesPreview,
 } from '../../core/searches.service';
 
 const ZIP = /^\d{5}$/;
-const KNOWN_ZIPS = new Set(AREA_TOWNS.flatMap((t) => t.zips));
-
 /** "79098, 79100 79102" → ['79098', '79100', '79102'] */
 export function parseZips(text: string): string[] {
   return text.split(/[\s,;]+/).filter(Boolean);
 }
 
-/**
- * The postcodes after the town selection changed: every chosen town's postcodes, plus any postcode the
- * owner typed that belongs to none of the listed towns (kept, so manual additions survive).
- */
-export function zipsForTowns(towns: readonly string[], current: readonly string[]): string[] {
-  const fromTowns = AREA_TOWNS.filter((t) => towns.includes(t.name)).flatMap((t) => t.zips);
-  const manual = current.filter((z) => !KNOWN_ZIPS.has(z));
-  return [...new Set([...fromTowns, ...manual])].sort();
+/** "Leipzig, Markkleeberg; Taucha" → ['Leipzig', 'Markkleeberg', 'Taucha'] */
+export function parseTowns(text: string): string[] {
+  return [...new Set(text.split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean))];
+}
+
+/** "wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html" */
+export function shortUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname.replace(/^www\./, '')}${u.pathname}`;
+  } catch {
+    return url;
+  }
 }
 
 const zipsValidator: ValidatorFn = (c) => {
@@ -80,6 +88,7 @@ const rangesValidator: ValidatorFn = (group: AbstractControl): ValidationErrors 
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
+    MatAutocompleteModule,
     MatCheckboxModule,
     MatSlideToggleModule,
     MatButtonModule,
@@ -96,9 +105,8 @@ export class SearchEditPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly portalUrls = inject(PortalUrlsService);
 
-  protected readonly towns = AREA_TOWNS;
+  protected readonly radii = SEARCH_RADII_KM;
   protected readonly portalOptions = PORTAL_OPTIONS;
   protected readonly intervals = CHECK_INTERVAL_OPTIONS;
   protected readonly id = signal<string | null>(null);
@@ -115,7 +123,10 @@ export class SearchEditPage implements OnInit {
       maxM2: this.fb.control<number | null>(null, [Validators.min(1), Validators.max(1000)]),
       minRentEur: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(20000)]),
       maxRentEur: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(20000)]),
-      areaPlaces: this.fb.control<string[]>([]),
+      /** F1.7: picked from the place suggestions; required, the portals are searched around it. */
+      place: this.fb.control<SearchPlace | null>(null, [Validators.required]),
+      radiusKm: this.fb.control<number>(20),
+      areaPlaces: ['', [Validators.maxLength(2000)]],
       areaZips: ['', [zipsValidator]],
       description: ['', [Validators.maxLength(4000)]],
       portals: this.fb.control<Portal[]>([], [Validators.required]),
@@ -126,20 +137,26 @@ export class SearchEditPage implements OnInit {
     { validators: [rangesValidator] },
   );
 
-  /** F1.6: how many search URLs each portal has on the Portals page (null while loading or for Immowelt). */
-  protected readonly urlCounts = signal<Partial<Record<Portal, number>>>({});
+  /** F1.7: what the place field shows; typing clears the picked place until a suggestion is chosen. */
+  protected readonly placeQuery = new FormControl<string | Place>('', { nonNullable: true });
+  protected readonly placeOptions = signal<Place[]>([]);
+  /** F1.7: the pages the search would read, for the portal list. */
+  protected readonly preview = signal<SourcesPreview | null>(null);
+  protected readonly placeLabel = (p: string | Place | null): string => (typeof p === 'string' ? p : p ? p.label : '');
 
   async ngOnInit(): Promise<void> {
-    this.portalUrls.list().then(
-      (lists) => this.urlCounts.set(Object.fromEntries(lists.map((l) => [l.portal, l.urls.length]))),
-      () => undefined,
-    );
-    this.form.controls.areaPlaces.valueChanges
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((towns) => {
-        const zips = zipsForTowns(towns, parseZips(this.form.controls.areaZips.value));
-        this.form.controls.areaZips.setValue(zips.join(', '));
+    this.placeQuery.valueChanges
+      .pipe(debounceTime(200), takeUntilDestroyed(this.destroyRef))
+      .subscribe((value) => {
+        if (typeof value !== 'string') return;
+        const picked = this.form.controls.place.value;
+        if (picked && value !== `${picked.zip} ${picked.name}`) this.form.controls.place.setValue(null);
+        if (value.trim().length < 2) return this.placeOptions.set([]);
+        this.api.places(value.trim()).then((list) => this.placeOptions.set(list), () => this.placeOptions.set([]));
       });
+    merge(this.form.controls.place.valueChanges, this.form.controls.radiusKm.valueChanges, this.form.controls.portals.valueChanges)
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => void this.refreshPreview());
 
     const id = this.route.snapshot.paramMap.get('id');
     if (!id) return;
@@ -167,6 +184,33 @@ export class SearchEditPage implements OnInit {
 
   protected invalid(): boolean {
     return this.form.invalid;
+  }
+
+  protected pickPlace(p: Place): void {
+    this.form.controls.place.setValue({ zip: p.zip, name: p.name, lat: p.lat, lng: p.lng });
+    this.form.controls.place.markAsTouched();
+  }
+
+  /** The pages read on one portal, or null while there is no preview. */
+  protected sourcesFor(portal: Portal): SourcesPreview['sources'] | null {
+    const preview = this.preview();
+    return preview ? preview.sources.filter((s) => s.portal === portal) : null;
+  }
+
+  protected pending(portal: Portal): boolean {
+    return this.preview()?.pending.includes(portal) ?? false;
+  }
+
+  protected readonly shortUrl = shortUrl;
+
+  private async refreshPreview(): Promise<void> {
+    const { place, radiusKm, portals } = this.form.getRawValue();
+    if (!place) return this.preview.set(null);
+    try {
+      this.preview.set(await this.api.previewSources(portals, place, radiusKm));
+    } catch {
+      this.preview.set(null);
+    }
   }
 
   protected rangeError(field: 'maxRooms' | 'maxM2' | 'maxRentEur'): boolean {
@@ -204,10 +248,12 @@ export class SearchEditPage implements OnInit {
       maxM2: v.maxM2 ?? null,
       minRentEur: v.minRentEur ?? null,
       maxRentEur: v.maxRentEur ?? null,
-      areaPlaces: v.areaPlaces,
+      areaPlaces: parseTowns(v.areaPlaces),
       areaZips: [...new Set(parseZips(v.areaZips))].sort(),
       description: v.description.trim() || null,
       portals: v.portals,
+      place: v.place,
+      radiusKm: v.place ? v.radiusKm : null,
       checkInterval: v.checkInterval,
       autoApply: v.autoApply,
       minScore: v.minScore,
@@ -225,7 +271,9 @@ export class SearchEditPage implements OnInit {
         maxM2: search.maxM2,
         minRentEur: search.minRentEur,
         maxRentEur: search.maxRentEur,
-        areaPlaces: search.areaPlaces,
+        place: search.place,
+        radiusKm: search.radiusKm ?? 20,
+        areaPlaces: search.areaPlaces.join(', '),
         areaZips: search.areaZips.join(', '),
         description: search.description ?? '',
         portals: search.portals,
@@ -233,9 +281,10 @@ export class SearchEditPage implements OnInit {
         autoApply: search.autoApply,
         minScore: search.minScore,
       },
-      // The stored postcodes win over the ones the town list would fill in.
       { emitEvent: false },
     );
+    this.placeQuery.setValue(search.place ? `${search.place.zip} ${search.place.name}` : '', { emitEvent: false });
+    void this.refreshPreview();
   }
 
   private toast(message: string): void {

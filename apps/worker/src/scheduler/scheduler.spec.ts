@@ -1,6 +1,7 @@
 import { PortalBlockedError } from '@apartment-hunter/shared';
 import { runCrawl, type CrawlDeps } from './crawl.js';
 import {
+  crawlPlan,
   crawlTargets,
   skipReason,
   targetKey,
@@ -24,8 +25,19 @@ const search = (over: Partial<SearchForCrawl> = {}): SearchForCrawl => ({
   active: true,
   portals: ['wggesucht', 'immoscout24', 'immowelt', 'kleinanzeigen'],
   checkInterval: '4min',
+  city: null,
+  centerLat: null,
+  centerLng: null,
+  radiusKm: null,
   ...over,
 });
+
+/** F1.7: a search with its own place: Leipzig, 10 km. */
+const leipzig = (over: Partial<SearchForCrawl> = {}) =>
+  search({ id: 'l1', name: 'Leipzig', city: 'Leipzig', centerLat: 51.342, centerLng: 12.3747, radiusKm: 10, ...over });
+const IS24_LEIPZIG = 'https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=51.34200;12.37470;10.0';
+const WG_LEIPZIG = 'https://www.wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html';
+const KA_LEIPZIG = 'https://www.kleinanzeigen.de/s-wohnung-mieten/leipzig/c203l4233r10';
 
 /** The owner's Portals page: two WG-Gesucht towns, ImmoScout24, Immowelt (never crawled); none for Kleinanzeigen. */
 const row = (portal: string, url: string, userId = 'u1'): PortalUrlRow => ({ userId, portal, url });
@@ -107,6 +119,25 @@ describe('crawl targets (F1.6: per portal URL)', () => {
   });
 });
 
+describe("crawl plan from a search's place (F1.7)", () => {
+  it("builds each ticked portal's URLs from the place; Kleinanzeigen once its town is looked up", () => {
+    const before = crawlPlan([leipzig()], []);
+    expect(before.lookups).toEqual(['Leipzig']);
+    expect(before.targets.map((t) => t.url)).toEqual(expect.arrayContaining([IS24_LEIPZIG, WG_LEIPZIG]));
+    expect(before.targets.some((t) => t.portal === 'kleinanzeigen')).toBe(false);
+
+    const after = crawlPlan([leipzig()], [], new Map([['Leipzig', 4233]]));
+    expect(after.lookups).toEqual([]);
+    expect(after.targets.find((t) => t.portal === 'kleinanzeigen')?.url).toBe(KA_LEIPZIG);
+  });
+
+  it('adds the extra URLs of ticked portals, and a paused search reads nothing', () => {
+    const plan = crawlPlan([leipzig()], URLS, new Map([['Leipzig', 4233]]));
+    expect(plan.targets.map((t) => t.url)).toEqual(expect.arrayContaining([WG1, WG2, IS24, WG_LEIPZIG]));
+    expect(crawlPlan([leipzig({ active: false })], URLS)).toEqual({ targets: [], lookups: [] });
+  });
+});
+
 describe('skipReason (checked when a queued crawl starts)', () => {
   const job: CrawlJobData = { portal: 'wggesucht', url: WG1 };
   it.each([
@@ -127,6 +158,7 @@ describe('scheduleDue (the minute tick)', () => {
     const d: TickDeps = {
       activeSearches: async () => searches.filter((s) => s.active),
       portalUrls: async () => URLS,
+      locationIds: async () => new Map(),
       lastStarts: async () => last,
       pausedPortals: async () => paused,
       // Mimics the `stately` queue: a second waiting job for the same key is refused.
@@ -169,6 +201,19 @@ describe('scheduleDue (the minute tick)', () => {
     expect(sent.find((s) => s.queue === 'crawl-immoscout24')?.options.startAfter).toBe(30); // other portals unaffected
   });
 
+  it('queues a Kleinanzeigen town lookup on the Kleinanzeigen queue, once (F1.7)', async () => {
+    const { d, sent } = deps([leipzig({ portals: ['kleinanzeigen'] })]);
+    expect(await scheduleDue(d)).toEqual({ targets: 0, queued: 1 });
+    expect(sent).toEqual([
+      {
+        queue: 'crawl-kleinanzeigen',
+        data: { portal: 'kleinanzeigen', url: '', locate: 'Leipzig' },
+        options: { singletonKey: 'kleinanzeigen:locate:Leipzig', startAfter: 30 },
+      },
+    ]);
+    expect((await scheduleDue(d)).queued).toBe(0);
+  });
+
   it('queues nothing for a paused search', async () => {
     const { d, sent } = deps([search({ active: false })]);
     expect(await scheduleDue(d)).toEqual({ targets: 0, queued: 0 });
@@ -186,11 +231,17 @@ describe('runCrawl (one job)', () => {
     lastStartedAt: Date | null = null,
   ) {
     const targets: CrawlTarget[] = crawlTargets(found ? [found] : [], URLS);
+    const located: string[] = [];
     const runs: { started?: object; finished?: object; ingestedWith?: object } = {};
     const events: string[] = [];
     const searched: string[] = [];
     const d: CrawlDeps = {
-      currentTargets: async () => targets,
+      currentPlan: async () => ({ targets, lookups: found?.city ? [found.city] : [] }),
+      locate: async (_, town) => {
+        located.push(town);
+        if (town === 'Blocked') throw new PortalBlockedError('kleinanzeigen', 'captcha');
+        return town === 'Leipzig' ? 4233 : null;
+      },
       isBaseline: async () => baseline,
       pausedUntil: async () => pausedUntil,
       lastStartedAt: async () => lastStartedAt,
@@ -218,7 +269,7 @@ describe('runCrawl (one job)', () => {
       },
       log: () => undefined,
     };
-    return { d, runs, searched, events };
+    return { d, runs, searched, events, located };
   }
 
   it('crawls, stores the listings and records the run with the new count', async () => {
@@ -288,5 +339,24 @@ describe('runCrawl (one job)', () => {
       new: 0,
       baseline: false,
     });
+  });
+
+  it('a lookup job asks the portal for the town and records the id (F1.7)', async () => {
+    const lookup: CrawlJobData = { portal: 'kleinanzeigen', url: '', locate: 'Leipzig' };
+    const { d, located, searched } = deps(leipzig(), async () => []);
+    expect(await runCrawl(lookup, d)).toEqual({ status: 'located', town: 'Leipzig', locationId: 4233 });
+    expect(located).toEqual(['Leipzig']);
+    expect(searched).toEqual([]);
+  });
+
+  it('skips a lookup no search needs any more, and pauses the portal on a block page', async () => {
+    const lookup: CrawlJobData = { portal: 'kleinanzeigen', url: '', locate: 'Leipzig' };
+    const none = deps(null, async () => []);
+    expect(await runCrawl(lookup, none.d)).toEqual({ status: 'skipped', reason: 'no longer needed' });
+    expect(none.located).toEqual([]);
+
+    const blocked = deps(leipzig({ city: 'Blocked' }), async () => []);
+    expect(await runCrawl({ ...lookup, locate: 'Blocked' }, blocked.d)).toEqual({ status: 'skipped', reason: 'blocked: captcha' });
+    expect(blocked.events).toEqual(['blocked kleinanzeigen: captcha']);
   });
 });

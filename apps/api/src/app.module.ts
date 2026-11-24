@@ -7,12 +7,13 @@ import { AuthModule } from './auth/auth.module.js';
 import { MatchesModule } from './matches/matches.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PortalAccountsModule } from './portal-accounts/portal-accounts.module.js';
+import { PlacesModule } from './places/places.controller.js';
 import { PortalUrlsModule } from './portal-urls/portal-urls.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { SearchesModule } from './searches/searches.module.js';
 
 @Module({
-  imports: [AuthModule, ProfileModule, SearchesModule, PortalAccountsModule, PortalUrlsModule, NotificationsModule, MatchesModule, ApplicationsModule],
+  imports: [AuthModule, ProfileModule, SearchesModule, PortalAccountsModule, PortalUrlsModule, PlacesModule, NotificationsModule, MatchesModule, ApplicationsModule],
   controllers: [AppController],
   providers: [AppService, { provide: APP_PIPE, useClass: StandardSchemaValidationPipe }],
 })

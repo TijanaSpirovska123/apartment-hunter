@@ -86,8 +86,12 @@ export class SearchesPage implements OnInit {
     return CHECK_INTERVAL_OPTIONS.find((o) => o.value === search.checkInterval)?.label ?? search.checkInterval;
   }
 
-  /** Portals that would have nothing to crawl, as "WG-Gesucht, Kleinanzeigen" ('' when none). */
+  /**
+   * Portals that would have nothing to crawl, as "WG-Gesucht, Kleinanzeigen" ('' when none): only a search
+   * without a place (F1.7) can have them, when the Portals page has no extra URL either.
+   */
   protected portalsWithoutUrl(search: Search): string {
+    if (search.place) return '';
     const counts = this.urlCounts();
     return search.portals
       .filter((p) => counts[p] === 0)

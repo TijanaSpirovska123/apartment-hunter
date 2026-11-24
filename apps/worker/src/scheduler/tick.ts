@@ -1,10 +1,21 @@
-import { crawlQueue, crawlTargets, shortUrl, type CrawlJobData, type PortalUrlRow, type SearchForCrawl } from './targets.js';
+import {
+  crawlPlan,
+  crawlQueue,
+  locateKey,
+  shortUrl,
+  type CrawlJobData,
+  type LocationIds,
+  type PortalUrlRow,
+  type SearchForCrawl,
+} from './targets.js';
 import { startDelaySeconds } from './timing.js';
 
 export interface TickDeps {
   activeSearches(): Promise<SearchForCrawl[]>;
-  /** F1.6: every user's portal search URLs. */
+  /** F1.6: every user's extra portal search URLs. */
   portalUrls(): Promise<PortalUrlRow[]>;
+  /** F1.7: Kleinanzeigen location ids by town (unknown towns looked up again after a day are left out). */
+  locationIds(): Promise<LocationIds>;
   /** Start of the latest crawl run per URL, keyed by `lastRunKey(portal, url)`. */
   lastStarts(): Promise<Map<string, Date>>;
   /** F2.4: portals paused after a block page, with the end of the pause. */
@@ -24,12 +35,28 @@ export const lastRunKey = (portal: string, url: string) => `${portal}|${url}`;
  * policy turns the send into a no-op), so this is safe to run as often as needed.
  */
 export async function scheduleDue(deps: TickDeps): Promise<{ targets: number; queued: number }> {
-  const targets = crawlTargets(await deps.activeSearches(), await deps.portalUrls());
-  if (targets.length === 0) return { targets: 0, queued: 0 };
+  const { targets, lookups } = crawlPlan(await deps.activeSearches(), await deps.portalUrls(), await deps.locationIds());
+  if (targets.length === 0 && lookups.length === 0) return { targets: 0, queued: 0 };
   const last = await deps.lastStarts();
   const paused = await deps.pausedPortals();
   const now = deps.now();
   let queued = 0;
+  // F1.7: a town Kleinanzeigen has not been asked about yet; its search URL follows on the next tick.
+  for (const town of lookups) {
+    const pausedUntil = paused.get('kleinanzeigen');
+    const startAfter = pausedUntil
+      ? Math.ceil((pausedUntil.getTime() - now.getTime()) / 1000) + Math.round(deps.random() * 60)
+      : Math.round(deps.random() * 60);
+    const id = await deps.send(
+      crawlQueue('kleinanzeigen'),
+      { portal: 'kleinanzeigen', url: '', locate: town },
+      { singletonKey: locateKey('kleinanzeigen', town), startAfter },
+    );
+    if (id) {
+      queued += 1;
+      deps.log(`[scheduler] kleinanzeigen: looking up “${town}” in ${startAfter} s`);
+    }
+  }
   for (const t of targets) {
     const lastStartedAt = last.get(lastRunKey(t.portal, t.url)) ?? null;
     let startAfter = startDelaySeconds(t.interval, lastStartedAt, now, deps.random);

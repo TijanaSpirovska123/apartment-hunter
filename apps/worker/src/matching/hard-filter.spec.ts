@@ -9,6 +9,8 @@ const search: FilterSearch = {
   maxRentEur: 1100,
   areaZips: ['79098', '79102', '79211'],
   areaPlaces: ['Freiburg', 'Denzlingen'],
+  centre: null,
+  radiusKm: null,
 };
 
 const flat = (over: Partial<FilterListing> = {}): FilterListing => ({
@@ -20,6 +22,7 @@ const flat = (over: Partial<FilterListing> = {}): FilterListing => ({
   coldRentEur: 850,
   warmRentEur: 1050,
   exclusion: null,
+  location: null,
   ...over,
 });
 
@@ -69,5 +72,25 @@ describe('hardFilter (F3.1)', () => {
     expect(hardFilter(flat({ exclusion: 'short_term', rooms: 1 }), search)).toEqual(['short-term let', 'rooms 1 below 2']);
     const open: FilterSearch = { ...search, minRooms: null, maxRooms: null, minM2: null, maxRentEur: null, areaZips: [], areaPlaces: [] };
     expect(hardFilter(flat({ exclusion: 'wanted' }), open)).toEqual(['wanted ad, not an offer']);
+  });
+
+  describe('radius around the search\'s place (F1.7)', () => {
+    const leipzig = { ...search, areaZips: [], areaPlaces: [], centre: { lat: 51.342, lng: 12.3747 }, radiusKm: 10 };
+
+    it('passes a flat within the radius and fails one outside, with the distance', () => {
+      expect(hardFilter(flat({ zip: '04109', city: 'Leipzig', location: { lat: 51.34, lng: 12.38 } }), leipzig)).toEqual([]);
+      expect(hardFilter(flat({ zip: '04808', city: 'Wurzen', location: { lat: 51.37, lng: 12.74 } }), leipzig)).toEqual([
+        '04808 Wurzen is 26 km away (more than 10 km)',
+      ]);
+    });
+
+    it('lets a flat with an unknown place pass, like any unknown value', () => {
+      expect(hardFilter(flat({ zip: null, city: null, location: null }), leipzig)).toEqual([]);
+    });
+
+    it('towns or postcodes in the search still narrow it down', () => {
+      const narrowed = { ...leipzig, areaZips: ['04109'] };
+      expect(hardFilter(flat({ zip: '04229', location: { lat: 51.32, lng: 12.33 } }), narrowed)).toEqual(['postcode 04229 outside the area']);
+    });
   });
 });

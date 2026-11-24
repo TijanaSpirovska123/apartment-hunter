@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@apartment-hunter/db';
+import { locateListing } from '@apartment-hunter/shared/geo';
 import type { PgBoss } from 'pg-boss';
 import { ensureMatchQueue, MATCH_QUEUE, type MatchJobData } from '../ingest/ingest.js';
 import { notifyMatch } from '../notify/owner.js';
@@ -156,6 +157,7 @@ export async function matchListing(
     coldRentEur: num(listing.coldRentEur),
     warmRentEur: num(listing.warmRentEur),
     exclusion: listing.exclusion,
+    location: locateListing({ lat: num(listing.lat), lng: num(listing.lng), zip: listing.zip, city: listing.city, address: listing.address }),
   };
 
   const rows = searches.map((s) => {
@@ -168,6 +170,8 @@ export async function matchListing(
       maxRentEur: s.maxRentEur,
       areaZips: s.areaZips,
       areaPlaces: s.areaPlaces,
+      centre: s.centerLat !== null && s.centerLng !== null ? { lat: s.centerLat, lng: s.centerLng } : null,
+      radiusKm: s.radiusKm,
     };
     const reasons = hardFilter(filterListing, filterSearch);
     (reasons.length === 0 ? outcome.passed : outcome.skipped).push(s.id);

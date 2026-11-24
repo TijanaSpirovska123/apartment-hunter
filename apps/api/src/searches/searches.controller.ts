@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import type { z } from 'zod';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator.js';
-import { activeSchema, searchSchema } from './search.schema.js';
-import { SearchesService, type SearchDto } from './searches.service.js';
+import { activeSchema, previewSchema, searchSchema } from './search.schema.js';
+import { SearchesService, type SearchDto, type SourcesPreview } from './searches.service.js';
 
 @Controller('searches')
 export class SearchesController {
@@ -11,6 +11,16 @@ export class SearchesController {
   @Get()
   list(@CurrentUser() user: AuthUser): Promise<SearchDto[]> {
     return this.searches.list(user.id);
+  }
+
+  /** F1.7: which URLs a place and radius would read, before saving. */
+  @Post('preview-sources')
+  @HttpCode(200)
+  previewSources(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: previewSchema }) body: z.output<typeof previewSchema>,
+  ): Promise<SourcesPreview> {
+    return this.searches.previewSources(user.id, body.portals, body.place, body.radiusKm);
   }
 
   @Get(':id')

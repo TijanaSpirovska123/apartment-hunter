@@ -134,31 +134,12 @@ export class PortalsPage implements OnInit {
     try {
       const saved = await this.portalUrls.save(portal, urlLines(control.value));
       this.setUrls(saved);
-      this.toast(saved.urls.length ? 'Search URLs saved. New ones start with a quiet first check.' : 'No URLs left: nothing is read on this portal.');
+      this.toast(saved.urls.length ? 'Extra URLs saved. New ones start with a quiet first check.' : 'Extra URLs removed.');
     } catch {
       this.toast('Could not save the URLs.');
     } finally {
       this.busy.set(null);
     }
-  }
-
-  /** Adds the built-in URLs that are missing. */
-  async addDefaults(portal: Portal): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(portal);
-    try {
-      this.setUrls(await this.portalUrls.addDefaults(portal));
-      this.toast('Default URLs added.');
-    } catch {
-      this.toast('Could not add the default URLs.');
-    } finally {
-      this.busy.set(null);
-    }
-  }
-
-  protected missingDefaults(portal: Portal): number {
-    const list = this.urls()[portal];
-    return list ? list.defaults.filter((d) => !list.urls.includes(d)).length : 0;
   }
 
   protected status(portal: Portal): PortalAccountStatus | 'none' {

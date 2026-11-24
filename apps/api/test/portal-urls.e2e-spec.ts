@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { DEFAULT_PORTAL_URLS, MAX_PORTAL_URLS } from '@apartment-hunter/shared';
+import { MAX_PORTAL_URLS } from '@apartment-hunter/shared';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { hashSessionToken, newSessionToken, SESSION_COOKIE } from '../src/auth/session-token.js';
@@ -47,10 +47,10 @@ describe('portal URLs (e2e)', () => {
     await app.close();
   });
 
-  it('lists every crawled portal with its URLs and the defaults; never Immowelt', async () => {
+  it('lists every crawled portal with its URLs; never Immowelt', async () => {
     const { body } = await http().get('/api/portal-urls').set('Cookie', cookie).expect(200);
     expect(body.map((p: { portal: string }) => p.portal)).toEqual(['immoscout24', 'kleinanzeigen', 'wggesucht', 'immosuchmaschine']);
-    expect(body[3]).toEqual({ portal: 'immosuchmaschine', urls: [], defaults: [...DEFAULT_PORTAL_URLS.immosuchmaschine] });
+    expect(body[3]).toEqual({ portal: 'immosuchmaschine', urls: [] });
   });
 
   it('replaces a list (trimmed, line breaks removed, duplicates dropped) and keeps it per user', async () => {
@@ -64,14 +64,6 @@ describe('portal URLs (e2e)', () => {
     await http().put('/api/portal-urls/wggesucht').set('Cookie', cookie).send({ urls: [WG_EMMENDINGEN] }).expect(200);
     expect((await wg(cookie))?.urls).toEqual([WG_EMMENDINGEN]);
     expect((await wg(otherCookie))?.urls).toEqual([]);
-  });
-
-  it('adds the missing defaults and keeps the own URLs', async () => {
-    const { body } = await http().post('/api/portal-urls/wggesucht/defaults').set('Cookie', cookie).expect(200);
-    expect(body.urls).toEqual([WG_EMMENDINGEN, ...DEFAULT_PORTAL_URLS.wggesucht]);
-    // Twice is harmless.
-    await http().post('/api/portal-urls/wggesucht/defaults').set('Cookie', cookie).expect(200);
-    expect((await wg(cookie))?.urls).toHaveLength(1 + DEFAULT_PORTAL_URLS.wggesucht.length);
   });
 
   it.each([

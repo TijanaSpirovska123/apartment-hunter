@@ -63,26 +63,59 @@
 
   <mat-card appearance="outlined">
     <mat-card-header>
-      <mat-card-title>Area</mat-card-title>
-      <mat-card-subtitle>Matched by postcode, or by town name when a listing has none.</mat-card-subtitle>
+      <mat-card-title>Place</mat-card-title>
+      <mat-card-subtitle>
+        Anywhere in Germany. The portals are searched around it, and flats further away than the radius are never
+        notified.
+      </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content class="grid">
-      <mat-form-field appearance="outline" class="wide">
-        <mat-label>Towns</mat-label>
-        <mat-select formControlName="areaPlaces" multiple>
-          @for (town of towns; track town.name) {
-            <mat-option [value]="town.name">{{ town.name }}</mat-option>
+      <mat-form-field appearance="outline" class="wide place">
+        <mat-label>Town or postcode</mat-label>
+        <input
+          matInput
+          [formControl]="placeQuery"
+          [matAutocomplete]="placeList"
+          placeholder="Leipzig, 79098, Hamburg …"
+          autocomplete="off"
+        />
+        <mat-icon matSuffix>place</mat-icon>
+        <mat-autocomplete #placeList="matAutocomplete" [displayWith]="placeLabel" (optionSelected)="pickPlace($event.option.value)">
+          @for (p of placeOptions(); track p.label) {
+            <mat-option [value]="p">
+              {{ p.label }} <span class="muted district">{{ p.district }}</span>
+            </mat-option>
+          }
+        </mat-autocomplete>
+        @if (form.controls.place.value; as place) {
+          <mat-hint>{{ place.zip }} {{ place.name }}</mat-hint>
+        } @else if (form.controls.place.touched) {
+          <mat-hint class="error">Type a town or postcode and pick it from the list.</mat-hint>
+        } @else {
+          <mat-hint>Type at least two letters or digits, then pick one.</mat-hint>
+        }
+      </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Radius</mat-label>
+        <mat-select formControlName="radiusKm">
+          @for (r of radii; track r) {
+            <mat-option [value]="r">{{ r }} km</mat-option>
           }
         </mat-select>
-        <mat-hint>Choosing a town fills in its postcodes below.</mat-hint>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="wide">
+        <mat-label>Only these towns (optional)</mat-label>
+        <textarea matInput rows="1" formControlName="areaPlaces" placeholder="Leipzig, Markkleeberg"></textarea>
+        <mat-hint>Leave empty for the whole radius. Checked by town name when a flat has no postcode.</mat-hint>
       </mat-form-field>
       <mat-form-field appearance="outline" class="wide">
-        <mat-label>Postcodes</mat-label>
-        <textarea matInput rows="2" formControlName="areaZips" placeholder="79098, 79211, …"></textarea>
+        <mat-label>Only these postcodes (optional)</mat-label>
+        <textarea matInput rows="1" formControlName="areaZips" placeholder="04109, 04229, …"></textarea>
         @if (form.controls.areaZips.hasError('zips')) {
           <mat-error>Not a 5-digit postcode: {{ form.controls.areaZips.getError('zips') }}</mat-error>
         } @else {
-          <mat-hint>Add or remove postcodes by hand if needed.</mat-hint>
+          <mat-hint>Leave empty for the whole radius.</mat-hint>
         }
       </mat-form-field>
     </mat-card-content>
@@ -105,9 +138,8 @@
     <mat-card-header>
       <mat-card-title>Portals</mat-card-title>
       <mat-card-subtitle>
-        Tick the portals to watch. The URLs they are read from are on the <a routerLink="/portals">Portals page</a>;
-        this search's area, rent, rooms and m² decide what you are notified about. Swap offers and short-term sublets
-        are never notified.
+        Tick the portals to watch. Each is searched around the place above; extra URLs from the
+        <a routerLink="/portals">Portals page</a> are read too. Swap offers and short-term sublets are never notified.
       </mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
@@ -117,16 +149,35 @@
             {{ portal.label }}
           </mat-checkbox>
           @if (selected(portal.value)) {
-            @let count = urlCounts()[portal.value];
-            @if (count === undefined) {
+            @let reads = sourcesFor(portal.value);
+            @if (portal.value === 'immowelt') {
               <p class="muted hint">{{ portal.hint }}</p>
-            } @else if (count === 0) {
+            } @else if (!form.controls.place.value) {
+              <p class="muted hint">Pick a place above to see what is read.</p>
+            } @else if (pending(portal.value)) {
+              <p class="muted hint">
+                {{ form.controls.place.value.name }} is looked up on {{ portal.label }} at the first check, then
+                {{ form.controls.radiusKm.value }} km around it are read.
+              </p>
+            } @else if (reads && reads.length === 0) {
               <p class="hint warn">
                 <mat-icon inline>warning</mat-icon>
-                No search URL for {{ portal.label }} yet: add one on the <a routerLink="/portals">Portals page</a>.
+                {{ portal.label }} has no page within {{ form.controls.radiusKm.value }} km of
+                {{ form.controls.place.value.name }}. Try a bigger radius, or add a URL on the
+                <a routerLink="/portals">Portals page</a>.
               </p>
-            } @else {
-              <p class="muted hint">Read from {{ count }} URL(s) on the Portals page.</p>
+            } @else if (reads) {
+              <p class="muted hint">Reads {{ reads.length }} page(s): {{ portal.hint }}</p>
+              <ul class="sources">
+                @for (s of reads; track s.url) {
+                  <li>
+                    <a [href]="s.url" target="_blank" rel="noopener">{{ shortUrl(s.url) }}</a>
+                    @if (s.origin === 'extra') {
+                      <span class="muted">(extra URL)</span>
+                    }
+                  </li>
+                }
+              </ul>
             }
           }
         </section>

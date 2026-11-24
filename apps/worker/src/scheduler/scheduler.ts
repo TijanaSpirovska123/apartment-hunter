@@ -7,7 +7,8 @@ import { isBaselineCrawl } from '../ingest/baseline.js';
 import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
 import { DbOwnerNotifier, type OwnerNotifier } from '../notify/owner.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
-import { crawlQueue, crawlTargets, type CrawlJobData, type PortalUrlRow, type SearchForCrawl } from './targets.js';
+import { lookUpKleinanzeigen } from '../connectors/kleinanzeigen.js';
+import { crawlPlan, crawlQueue, type CrawlJobData, type PortalUrlRow, type SearchForCrawl } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
 
 export const TICK_QUEUE = 'crawl-tick';
@@ -19,7 +20,14 @@ const searchColumns = {
   active: true,
   portals: true,
   checkInterval: true,
+  city: true,
+  centerLat: true,
+  centerLng: true,
+  radiusKm: true,
 } as const;
+
+/** F1.7: a town Kleinanzeigen did not know is asked about again after this long. */
+const UNKNOWN_TOWN_RETRY_MS = 24 * 3_600_000;
 
 /**
  * F2.1: pg-boss runs `crawl-tick` every minute, which queues each due portal search URL on its portal's own
@@ -38,9 +46,19 @@ export async function startScheduler(
   const portalUrls = (): Promise<PortalUrlRow[]> =>
     db.portalUrl.findMany({ select: { userId: true, portal: true, url: true }, orderBy: { createdAt: 'asc' } });
 
+  const locationIds = async () => {
+    const rows = await db.portalLocation.findMany({ where: { portal: 'kleinanzeigen' } });
+    return new Map(
+      rows
+        .filter((r) => r.locationId !== null || Date.now() - r.lookedUpAt.getTime() < UNKNOWN_TOWN_RETRY_MS)
+        .map((r) => [r.query, r.locationId]),
+    );
+  };
+
   const tickDeps: TickDeps = {
     activeSearches,
     portalUrls,
+    locationIds,
     async lastStarts() {
       // Older runs do not matter: a URL not crawled for a day is overdue either way.
       const rows = await db.crawlRun.groupBy({
@@ -62,7 +80,17 @@ export async function startScheduler(
   };
 
   const crawlDeps: CrawlDeps = {
-    currentTargets: async () => crawlTargets(await activeSearches(), await portalUrls()),
+    currentPlan: async () => crawlPlan(await activeSearches(), await portalUrls(), await locationIds()),
+    async locate(portal, town) {
+      if (portal !== 'kleinanzeigen') throw new Error(`${portal} has no town lookup`);
+      const found = await lookUpKleinanzeigen(town);
+      await db.portalLocation.upsert({
+        where: { portal_query: { portal, query: town } },
+        create: { portal, query: town, locationId: found?.id ?? null, label: found?.label ?? null },
+        update: { locationId: found?.id ?? null, label: found?.label ?? null, lookedUpAt: new Date() },
+      });
+      return found?.id ?? null;
+    },
     isBaseline: (target) => isBaselineCrawl(db, target),
     pausedUntil: async (portal) => (await pausedPortals(db)).get(portal) ?? null,
     async lastStartedAt({ portal, url }) {

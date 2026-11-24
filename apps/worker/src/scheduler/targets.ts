@@ -1,11 +1,6 @@
 import { createHash } from 'node:crypto';
-import {
-  CHECK_INTERVALS,
-  isCrawlPortal,
-  isPortalSearchUrl,
-  type CheckInterval,
-  type CRAWL_PORTALS,
-} from '@apartment-hunter/shared';
+import { CHECK_INTERVALS, isCrawlPortal, type CheckInterval, type CRAWL_PORTALS } from '@apartment-hunter/shared';
+import { searchSources } from '@apartment-hunter/shared/geo';
 
 export type CrawlPortal = (typeof CRAWL_PORTALS)[number];
 
@@ -17,9 +12,14 @@ export interface SearchForCrawl {
   active: boolean;
   portals: string[];
   checkInterval: string;
+  /** F1.7: the place the search's portal URLs are built around. */
+  city: string | null;
+  centerLat: number | null;
+  centerLng: number | null;
+  radiusKm: number | null;
 }
 
-/** F1.6: one search URL the owner keeps on the Portals page (`portal_urls`). */
+/** F1.6: an extra search URL the owner keeps on the Portals page (`portal_urls`). */
 export interface PortalUrlRow {
   userId: string;
   portal: string;
@@ -27,8 +27,9 @@ export interface PortalUrlRow {
 }
 
 /**
- * One thing to crawl: a portal search URL that at least one active search uses (it ticks the portal, and its
- * owner has the URL). Crawled once however many searches use it; every search is matched against what it finds.
+ * One thing to crawl: a portal search URL that at least one active search reads (built from its place, F1.7, or
+ * an extra URL of its owner for a ticked portal, F1.6). Crawled once however many searches use it; every search
+ * is matched against what it finds.
  */
 export interface CrawlTarget {
   portal: CrawlPortal;
@@ -41,11 +42,19 @@ export interface CrawlTarget {
   key: string;
 }
 
-/** What a crawl job carries. Whether the URL is still used is checked again when the job runs. */
+/**
+ * What a crawl job carries. Whether the URL is still used is checked again when the job runs. A job with
+ * `locate` looks a town up on the portal instead (Kleinanzeigen's location id, F1.7); it runs on the same
+ * per-portal queue, so the portal still sees one request from us at a time.
+ */
 export interface CrawlJobData {
   portal: CrawlPortal;
   url: string;
+  locate?: string;
 }
+
+/** Kleinanzeigen location ids by town name, as cached in `portal_locations` (null: unknown town). */
+export type LocationIds = ReadonlyMap<string, number | null>;
 
 export const crawlQueue = (portal: CrawlPortal) => `crawl-${portal}`;
 
@@ -62,26 +71,43 @@ function intervalOf(search: SearchForCrawl): CheckInterval {
 /** CHECK_INTERVALS is ordered fastest first. */
 const faster = (a: CheckInterval, b: CheckInterval) => (CHECK_INTERVALS.indexOf(a) <= CHECK_INTERVALS.indexOf(b) ? a : b);
 
-/** Every URL to crawl: valid URLs of crawlable portals that an active search of the same user ticks. */
-export function crawlTargets(searches: SearchForCrawl[], urls: PortalUrlRow[]): CrawlTarget[] {
+/**
+ * Every URL to crawl, from the active searches: built from each search's place and radius for its ticked
+ * portals, plus its owner's extra URLs of those portals. Also the towns Kleinanzeigen still has to look up.
+ */
+export function crawlPlan(
+  searches: SearchForCrawl[],
+  urls: PortalUrlRow[],
+  locationIds: LocationIds = new Map(),
+): { targets: CrawlTarget[]; lookups: string[] } {
   const targets = new Map<string, CrawlTarget>();
-  for (const row of urls) {
-    const { portal, url } = row;
-    if (!isCrawlPortal(portal) || !isPortalSearchUrl(portal, url)) continue;
-    const users = searches.filter((s) => s.active && s.userId === row.userId && s.portals.includes(portal));
-    if (users.length === 0) continue;
-    const key = targetKey(portal, url);
-    const interval = users.map(intervalOf).reduce(faster);
-    const existing = targets.get(key);
-    if (existing) {
-      existing.interval = faster(existing.interval, interval);
-      existing.searchNames = [...new Set([...existing.searchNames, ...users.map((s) => s.name)])];
-    } else {
-      targets.set(key, { portal, url, interval, searchNames: [...new Set(users.map((s) => s.name))], key });
+  const lookups = new Set<string>();
+  for (const search of searches) {
+    if (!search.active) continue;
+    const extras = urls.filter((u) => u.userId === search.userId);
+    const plan = searchSources(search, extras, locationIds);
+    plan.lookups.forEach((l) => lookups.add(l));
+    const interval = intervalOf(search);
+    for (const { portal, url } of plan.sources) {
+      const key = targetKey(portal, url);
+      const existing = targets.get(key);
+      if (existing) {
+        existing.interval = faster(existing.interval, interval);
+        if (!existing.searchNames.includes(search.name)) existing.searchNames.push(search.name);
+      } else {
+        targets.set(key, { portal, url, interval, searchNames: [search.name], key });
+      }
     }
   }
-  return [...targets.values()];
+  return { targets: [...targets.values()], lookups: [...lookups] };
 }
+
+export function crawlTargets(searches: SearchForCrawl[], urls: PortalUrlRow[], locationIds?: LocationIds): CrawlTarget[] {
+  return crawlPlan(searches, urls, locationIds).targets;
+}
+
+/** The pg-boss singletonKey of a town lookup. */
+export const locateKey = (portal: string, town: string) => `${portal}:locate:${town}`;
 
 /**
  * Why a queued crawl must not run any more (every search using it paused or deleted, portal unticked, URL

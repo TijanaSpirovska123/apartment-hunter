@@ -45,26 +45,5 @@ export function isPortalSearchUrl(portal: Portal, url: string): boolean {
   );
 }
 
-/**
- * F1.6: the search URLs a new user starts with, per crawled portal: the Freiburg region (Freiburg,
- * Denzlingen, Emmendingen, Gundelfingen, Waldkirch, Glottertal, Gottenheim). A radius URL where the portal
- * has one, otherwise one URL per town or district. They only decide what is read from the portal; each
- * search's own area, rent, rooms and m² decide what is notified. Editable on the Portals page.
- */
-export const DEFAULT_PORTAL_URLS: Record<(typeof CRAWL_PORTALS)[number], readonly string[]> = {
-  immoscout24: ['https://www.immobilienscout24.de/Suche/radius/wohnung-mieten?geocoordinates=47.99591;7.85222;20.0'],
-  // r20 = 20 km around Freiburg, which reaches Emmendingen and Waldkirch.
-  kleinanzeigen: ['https://www.kleinanzeigen.de/s-wohnung-mieten/freiburg/c203l9364r20'],
-  // No radius search on WG-Gesucht: one URL per town.
-  wggesucht: ['https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html'],
-  // City of Freiburg, district Emmendingen (Denzlingen, Emmendingen, Waldkirch), district Breisgau-Hochschwarzwald
-  // (Gundelfingen, Glottertal, Gottenheim).
-  immosuchmaschine: [
-    'https://www.immosuchmaschine.de/k/freiburg-im-breisgau/wohnung-mieten',
-    'https://www.immosuchmaschine.de/k/emmendingen/wohnung-mieten',
-    'https://www.immosuchmaschine.de/k/breisgau-hochschwarzwald/wohnung-mieten',
-  ],
-};
-
-/** At most this many search URLs per portal and user. */
+/** At most this many extra search URLs per portal and user (Portals page, F1.6). */
 export const MAX_PORTAL_URLS = 10;

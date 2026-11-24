@@ -144,7 +144,12 @@ model Search {
   userId           String   @map("user_id") @db.Uuid
   name             String
   active           Boolean  @default(true)
+  /// F1.7: the search's place (town of a postcode area) and the radius around it. The portal URLs are built
+  /// from it, and a listing must lie within the radius (its coordinates, else its postcode's or town's centre).
   city             String?
+  placeZip         String?  @map("place_zip")
+  centerLat        Float?   @map("center_lat")
+  centerLng        Float?   @map("center_lng")
   radiusKm         Int?     @map("radius_km")
   minRooms         Decimal? @map("min_rooms") @db.Decimal(4, 1)
   maxRooms         Decimal? @map("max_rooms") @db.Decimal(4, 1)
@@ -326,6 +331,20 @@ model CrawlRun {
   /// The scheduler's "last crawl of this URL" and baseline lookups (F1.6).
   @@index([portal, searchUrl, startedAt])
   @@map("crawl_runs")
+}
+
+/// F1.7: a portal's own id for a town, looked up once on the portal (Kleinanzeigen's location id). Shared.
+model PortalLocation {
+  portal     String
+  /// The town name as searched, e.g. "Freiburg im Breisgau".
+  query      String
+  /// Null: the portal knows no such place (looked up again after a day).
+  locationId Int?     @map("location_id")
+  label      String?
+  lookedUpAt DateTime @default(now()) @map("looked_up_at") @db.Timestamptz
+
+  @@id([portal, query])
+  @@map("portal_locations")
 }
 
 /// F2.4: a portal that showed a captcha or block page. Crawling it stops until `pausedUntil`; the row is

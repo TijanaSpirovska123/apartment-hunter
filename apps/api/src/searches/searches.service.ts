@@ -1,8 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { CheckInterval, Portal } from '@apartment-hunter/shared';
+import { searchSources, type SearchSource } from '@apartment-hunter/shared/geo';
 import { PrismaService } from '../prisma.service.js';
 
-/** What the owner edits. Every bound is optional. The portals' URLs are on the Portals page (F1.6). */
+/** F1.7: a search's place. */
+export interface SearchPlace {
+  zip: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+/** What the owner edits. Every bound is optional. The portal URLs are built from `place` and `radiusKm` (F1.7). */
 export interface SearchInput {
   name: string;
   active: boolean;
@@ -16,15 +25,24 @@ export interface SearchInput {
   areaZips: string[];
   description: string | null;
   portals: Portal[];
+  place: SearchPlace | null;
+  radiusKm: number | null;
   checkInterval: CheckInterval;
   autoApply: boolean;
   minScore: number;
 }
 
+/** F1.7: what a search reads, for the form's preview. */
+export interface SourcesPreview {
+  sources: SearchSource[];
+  /** Portals whose URL is found on the first check (Kleinanzeigen looks the town up on its own site). */
+  pending: Portal[];
+}
+
 export interface SearchDto extends SearchInput {
   id: string;
   createdAt: string;
-  /** Start of the most recent crawl of this search, if any (crawls arrive in F2.1). */
+  /** Start of the most recent crawl of one of the URLs this search reads, if any. */
   lastCrawlAt: string | null;
   /** Listings this search notified or applied to (skipped ones not counted). */
   matchCount: number;
@@ -50,14 +68,31 @@ export class SearchesService {
   }
 
   async create(userId: string, input: SearchInput): Promise<SearchDto> {
-    const row = await this.prisma.db.search.create({ data: { userId, ...input } });
+    const row = await this.prisma.db.search.create({ data: { userId, ...columns(input) } });
     return (await this.withStats([row]))[0];
   }
 
   async update(userId: string, id: string, input: SearchInput): Promise<SearchDto> {
     await this.find(userId, id);
-    await this.prisma.db.search.update({ where: { id }, data: input });
+    await this.prisma.db.search.update({ where: { id }, data: columns(input) });
     return this.get(userId, id);
+  }
+
+  /** F1.7: the URLs a search with these portals, place and radius would read (extra URLs included). */
+  async previewSources(userId: string, portals: Portal[], place: SearchPlace, radiusKm: number): Promise<SourcesPreview> {
+    const input = { portals, city: place.name, centerLat: place.lat, centerLng: place.lng, radiusKm };
+    const [extras, ids] = await Promise.all([this.extraUrls(userId), this.kleinanzeigenIds()]);
+    const { sources, lookups } = searchSources(input, extras, ids);
+    return { sources, pending: lookups.length > 0 ? ['kleinanzeigen'] : [] };
+  }
+
+  private extraUrls(userId: string) {
+    return this.prisma.db.portalUrl.findMany({ where: { userId }, select: { portal: true, url: true }, orderBy: { createdAt: 'asc' } });
+  }
+
+  private async kleinanzeigenIds(): Promise<Map<string, number | null>> {
+    const rows = await this.prisma.db.portalLocation.findMany({ where: { portal: 'kleinanzeigen' } });
+    return new Map(rows.map((r) => [r.query, r.locationId]));
   }
 
   /** Pause or resume without sending the whole search. */
@@ -82,7 +117,16 @@ export class SearchesService {
   private async withStats(rows: SearchRow[]): Promise<SearchDto[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
-    const [crawls, matches] = await Promise.all([
+    const [extras, kleinanzeigenIds] = await Promise.all([this.extraUrls(rows[0].userId), this.kleinanzeigenIds()]);
+    const urlsOf = new Map(rows.map((r) => [r.id, searchSources(r, extras, kleinanzeigenIds).sources.map((s) => s.url)]));
+    const allUrls = [...new Set([...urlsOf.values()].flat())];
+    const [crawls, oldCrawls, matches] = await Promise.all([
+      // Since F1.6 a crawl belongs to its URL; runs made by a search before that still count for it.
+      this.prisma.db.crawlRun.groupBy({
+        by: ['searchUrl'],
+        where: { searchUrl: { in: allUrls } },
+        _max: { startedAt: true },
+      }),
       this.prisma.db.crawlRun.groupBy({
         by: ['searchId'],
         where: { searchId: { in: ids } },
@@ -94,7 +138,12 @@ export class SearchesService {
         _count: { _all: true },
       }),
     ]);
-    const lastCrawl = new Map(crawls.map((c) => [c.searchId, c._max.startedAt]));
+    const byUrl = new Map(crawls.map((c) => [c.searchUrl, c._max.startedAt]));
+    const bySearch = new Map(oldCrawls.map((c) => [c.searchId, c._max.startedAt]));
+    const lastCrawl = (id: string): Date | null => {
+      const times = [...(urlsOf.get(id) ?? []).map((u) => byUrl.get(u)), bySearch.get(id)].filter((t): t is Date => !!t);
+      return times.length ? new Date(Math.max(...times.map((t) => t.getTime()))) : null;
+    };
     const matchCount = new Map(matches.map((m) => [m.searchId, m._count._all]));
     return rows.map((r) => ({
       id: r.id,
@@ -110,12 +159,30 @@ export class SearchesService {
       areaZips: r.areaZips,
       description: r.description,
       portals: r.portals as Portal[],
+      place:
+        r.city && r.placeZip && r.centerLat !== null && r.centerLng !== null
+          ? { zip: r.placeZip, name: r.city, lat: r.centerLat, lng: r.centerLng }
+          : null,
+      radiusKm: r.radiusKm,
       checkInterval: r.checkInterval as CheckInterval,
       autoApply: r.autoApply,
       minScore: r.minScore,
       createdAt: r.createdAt.toISOString(),
-      lastCrawlAt: lastCrawl.get(r.id)?.toISOString() ?? null,
+      lastCrawlAt: lastCrawl(r.id)?.toISOString() ?? null,
       matchCount: matchCount.get(r.id) ?? 0,
     }));
   }
+}
+
+/** The DTO's `place` lives in four columns. */
+function columns(input: SearchInput) {
+  const { place, ...rest } = input;
+  return {
+    ...rest,
+    city: place?.name ?? null,
+    placeZip: place?.zip ?? null,
+    centerLat: place?.lat ?? null,
+    centerLng: place?.lng ?? null,
+    radiusKm: place ? input.radiusKm : null,
+  };
 }
