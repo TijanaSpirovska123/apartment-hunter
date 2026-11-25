@@ -1,8 +1,8 @@
 import { CHECK_INTERVALS, isPortalSearchUrl } from './search.js';
 
 describe('search', () => {
-  it('offers 4 min, hourly and daily, with 4 min first (the default)', () => {
-    expect(CHECK_INTERVALS).toEqual(['4min', 'hourly', 'daily']);
+  it('offers 4 min, 10 min, hourly and daily, fastest first, 4 min the default', () => {
+    expect(CHECK_INTERVALS).toEqual(['4min', '10min', 'hourly', 'daily']);
   });
 
   it.each([

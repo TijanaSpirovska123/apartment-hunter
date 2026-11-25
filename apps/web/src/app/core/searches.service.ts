@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht' | 'immosuchmaschine' | 'ohnemakler' | 'vonovia' | 'immobilienmarkt1a';
-export type CheckInterval = '4min' | 'hourly' | 'daily';
+export type CheckInterval = '4min' | '10min' | 'hourly' | 'daily';
 
 export interface PortalOption {
   value: Portal;
@@ -75,6 +75,7 @@ export const PORTAL_OPTIONS: readonly PortalOption[] = [
 
 export const CHECK_INTERVAL_OPTIONS: readonly { value: CheckInterval; label: string }[] = [
   { value: '4min', label: 'Every ~4 minutes' },
+  { value: '10min', label: 'Every ~10 minutes' },
   { value: 'hourly', label: 'Hourly' },
   { value: 'daily', label: 'Daily' },
 ];

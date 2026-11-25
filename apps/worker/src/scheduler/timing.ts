@@ -3,6 +3,8 @@ import type { CheckInterval } from '@apartment-hunter/shared';
 /** Gap between two crawls of the same URL, in seconds: base ± jitter (F2.1, human pace). */
 export const INTERVALS: Record<CheckInterval, { base: number; jitter: number }> = {
   '4min': { base: 4 * 60, jitter: 60 },
+  // Owner's request, 2026-11-25: a calmer option, e.g. for Kleinanzeigen.
+  '10min': { base: 10 * 60, jitter: 2 * 60 },
   hourly: { base: 60 * 60, jitter: 5 * 60 },
   daily: { base: 24 * 60 * 60, jitter: 30 * 60 },
 };
@@ -32,6 +34,34 @@ export function startDelaySeconds(
   const dueMs = lastStartedAt.getTime() + gapSeconds(interval, random) * 1000;
   const delay = Math.round((dueMs - now.getTime()) / 1000);
   return delay > 0 ? delay : spread;
+}
+
+/**
+ * Least time between any two requests to a portal, crawls and town lookups together, whatever URL or search they
+ * are for (owner's decision, 2026-11-25, after Kleinanzeigen blocked the owner's IP range on login). Portals not
+ * listed only have the per-URL floor and their queue's one-at-a-time rule.
+ */
+export const PORTAL_GAP_SECONDS: Readonly<Record<string, number>> = { kleinanzeigen: 90 };
+
+/**
+ * Remembers when each portal was last asked and makes the next request wait for the rest of its gap. In memory:
+ * one worker runs each portal's queue one job at a time, so the wait also holds the queue; after a worker restart
+ * the first request does not wait.
+ */
+export function createPortalPacer(
+  gaps: Readonly<Record<string, number>> = PORTAL_GAP_SECONDS,
+  now: () => number = Date.now,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): (portal: string) => Promise<number> {
+  const last = new Map<string, number>();
+  return async (portal) => {
+    const gapMs = (gaps[portal] ?? 0) * 1000;
+    const previous = last.get(portal);
+    const waitMs = previous === undefined ? 0 : Math.max(0, previous + gapMs - now());
+    if (waitMs > 0) await sleep(waitMs);
+    last.set(portal, now());
+    return waitMs;
+  };
 }
 
 /**

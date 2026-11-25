@@ -11,7 +11,7 @@ import {
   type SearchForCrawl,
 } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
-import { gapSeconds, startDelaySeconds } from './timing.js';
+import { createPortalPacer, gapSeconds, PORTAL_GAP_SECONDS, startDelaySeconds } from './timing.js';
 
 const WG1 = 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html';
 const WG2 = 'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html';
@@ -48,6 +48,7 @@ const at = (iso: string) => new Date(iso);
 describe('timing', () => {
   it.each([
     ['4min', 180, 300],
+    ['10min', 480, 720],
     ['hourly', 3300, 3900],
     ['daily', 84_600, 88_200],
   ] as const)('%s waits between %i and %i s', (interval, min, max) => {
@@ -235,6 +236,7 @@ describe('runCrawl (one job)', () => {
     const runs: { started?: object; finished?: object; ingestedWith?: object } = {};
     const events: string[] = [];
     const searched: string[] = [];
+    const paced: string[] = [];
     const d: CrawlDeps = {
       currentPlan: async () => ({ targets, lookups: found?.city ? [found.city] : [] }),
       locate: async (_, town) => {
@@ -246,6 +248,10 @@ describe('runCrawl (one job)', () => {
       pausedUntil: async () => pausedUntil,
       lastStartedAt: async () => lastStartedAt,
       now: () => at('2026-11-17T10:01:00Z'),
+      pace: async (portal) => {
+        paced.push(portal);
+        return 0;
+      },
       onBlocked: async (portal, reason) => {
         events.push(`blocked ${portal}: ${reason}`);
       },
@@ -269,12 +275,13 @@ describe('runCrawl (one job)', () => {
       },
       log: () => undefined,
     };
-    return { d, runs, searched, events, located };
+    return { d, runs, searched, events, located, paced };
   }
 
   it('crawls, stores the listings and records the run with the new count', async () => {
-    const { d, runs, searched, events } = deps(search(), async () => [{}, {}, {}]);
+    const { d, runs, searched, events, paced } = deps(search(), async () => [{}, {}, {}]);
     expect(await runCrawl(job, d)).toEqual({ status: 'ok', found: 3, new: 2, baseline: false });
+    expect(paced).toEqual(['wggesucht']); // asked the pacer before the request
     expect(searched).toEqual([WG1]);
     expect(runs.started).toEqual({ portal: 'wggesucht', searchUrl: WG1, baseline: false });
     expect(runs.ingestedWith).toEqual({ crawlRunId: 'run-1', baseline: false });
@@ -358,5 +365,24 @@ describe('runCrawl (one job)', () => {
     const blocked = deps(leipzig({ city: 'Blocked' }), async () => []);
     expect(await runCrawl({ ...lookup, locate: 'Blocked' }, blocked.d)).toEqual({ status: 'skipped', reason: 'blocked: captcha' });
     expect(blocked.events).toEqual(['blocked kleinanzeigen: captcha']);
+  });
+});
+
+describe('createPortalPacer (calm pace per portal, owner 2026-11-25)', () => {
+  it('makes the next Kleinanzeigen request wait for the rest of 90 s; other portals do not wait', async () => {
+    let clock = 0;
+    const slept: number[] = [];
+    const pace = createPortalPacer(PORTAL_GAP_SECONDS, () => clock, async (ms) => {
+      slept.push(ms);
+      clock += ms;
+    });
+    expect(await pace('kleinanzeigen')).toBe(0);
+    clock += 30_000;
+    expect(await pace('kleinanzeigen')).toBe(60_000);
+    clock += 120_000;
+    expect(await pace('kleinanzeigen')).toBe(0);
+    expect(await pace('wggesucht')).toBe(0);
+    expect(await pace('wggesucht')).toBe(0);
+    expect(slept).toEqual([60_000]);
   });
 });

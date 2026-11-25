@@ -7,6 +7,7 @@ import { isBaselineCrawl } from '../ingest/baseline.js';
 import { ensureMatchQueue, ingestListings } from '../ingest/ingest.js';
 import { DbOwnerNotifier, type OwnerNotifier } from '../notify/owner.js';
 import { runCrawl, type CrawlDeps } from './crawl.js';
+import { createPortalPacer } from './timing.js';
 import { lookUpKleinanzeigen } from '../connectors/kleinanzeigen.js';
 import { crawlPlan, crawlQueue, type CrawlJobData, type PortalUrlRow, type SearchForCrawl } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
@@ -79,7 +80,9 @@ export async function startScheduler(
     log,
   };
 
+  const pace = createPortalPacer();
   const crawlDeps: CrawlDeps = {
+    pace,
     currentPlan: async () => crawlPlan(await activeSearches(), await portalUrls(), await locationIds()),
     async locate(portal, town) {
       if (portal !== 'kleinanzeigen') throw new Error(`${portal} has no town lookup`);

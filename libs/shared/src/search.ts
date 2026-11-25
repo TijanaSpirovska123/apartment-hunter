@@ -1,7 +1,7 @@
 import type { Portal } from './portal.js';
 
-/** How often a search is crawled (F1.4, F2.1). Never more often than every 4 min. */
-export const CHECK_INTERVALS = ['4min', 'hourly', 'daily'] as const;
+/** How often a search is crawled (F1.4, F2.1), fastest first. Never more often than every 4 min. */
+export const CHECK_INTERVALS = ['4min', '10min', 'hourly', 'daily'] as const;
 
 export type CheckInterval = (typeof CHECK_INTERVALS)[number];
 

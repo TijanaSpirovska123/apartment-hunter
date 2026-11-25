@@ -37,7 +37,14 @@ export interface CrawlDeps {
     listings: NormalizedListing[],
     context: { crawlRunId: string; baseline: boolean },
   ): Promise<{ found: number; new: number }>;
+  /** Waits until the portal may be asked again (PORTAL_GAP_SECONDS); returns the milliseconds waited. */
+  pace(portal: CrawlPortal): Promise<number>;
   log(message: string): void;
+}
+
+async function paced(portal: CrawlPortal, deps: CrawlDeps): Promise<void> {
+  const waited = await deps.pace(portal);
+  if (waited > 0) deps.log(`[crawl] ${portal}: waited ${Math.round(waited / 1000)} s (calm pace between requests)`);
 }
 
 /**
@@ -67,6 +74,7 @@ export async function runCrawl(job: CrawlJobData, deps: CrawlDeps): Promise<Craw
     return { status: 'skipped', reason: why };
   }
 
+  await paced(job.portal, deps);
   const baseline = await deps.isBaseline({ portal: job.portal, url: job.url });
   const runId = await deps.startRun({ portal: job.portal, searchUrl: job.url, baseline });
   const started = Date.now();
@@ -107,6 +115,7 @@ async function runLookup(portal: CrawlPortal, town: string, needed: string[], de
     return { status: 'skipped', reason: why };
   }
   try {
+    await paced(portal, deps);
     const locationId = await deps.locate(portal, town);
     deps.log(
       locationId === null
