@@ -3,7 +3,7 @@
 // screenshot to apps/worker/.spike/ and stops. It NEVER presses "Senden".
 import { resolve } from 'node:path';
 import { createPrismaClient, decryptFile, loadEncryptionKey } from '@apartment-hunter/db';
-import { writeApplicationMessage } from '@apartment-hunter/shared';
+import { startingMessage } from '@apartment-hunter/shared';
 import { applyOnWgGesucht, wgContactUrl } from './connectors/wggesucht-apply.js';
 import { loadRootEnv } from './env.js';
 
@@ -34,7 +34,7 @@ async function main(): Promise<number> {
     const key = loadEncryptionKey();
     const p = account.user.profile;
     const listing = await db.listing.findFirst({ where: { portal: 'wggesucht', url } });
-    const message = writeApplicationMessage(
+    const message = startingMessage(
       {
         displayName: p?.displayName ?? null,
         householdSize: p?.householdSize ?? null,
@@ -44,6 +44,7 @@ async function main(): Promise<number> {
         pets: p?.pets ?? false,
         smoker: p?.smoker ?? false,
         aboutText: p?.aboutText ?? null,
+        ownMessage: p?.ownMessage ?? null,
         members: p?.members ?? [],
       },
       { title: listing?.title ?? 'Ihre Wohnung', city: listing?.city ?? null, landlordType: listing?.landlordType ?? null },

@@ -17,6 +17,8 @@ export interface Profile {
   smoker: boolean;
   aboutText: string | null;
   messageLanguage: 'de' | 'en';
+  /** F4.7: the owner's own message; new drafts start from it instead of the template. */
+  ownMessage: string | null;
   members: (Member & { id: string })[];
 }
 
@@ -40,6 +42,23 @@ export interface StoredDocument {
   createdAt: string;
 }
 
+/** Same limit as the API (`MAX_OWN_MESSAGE_CHARS`); the editor warns above `MESSAGE_SOFT_LIMIT`. */
+export const MAX_OWN_MESSAGE_CHARS = 3000;
+/** Portal contact forms cut longer messages (`MAX_MESSAGE_CHARS` in the shared lib). */
+export const MESSAGE_SOFT_LIMIT = 1200;
+
+export const ASSIST_LANGUAGES = [
+  { value: 'de', label: 'German' },
+  { value: 'en', label: 'English' },
+  { value: 'fr', label: 'French' },
+  { value: 'it', label: 'Italian' },
+  { value: 'es', label: 'Spanish' },
+  { value: 'pl', label: 'Polish' },
+  { value: 'tr', label: 'Turkish' },
+] as const;
+export type AssistLanguage = (typeof ASSIST_LANGUAGES)[number]['value'];
+export type AssistMode = 'correct' | 'write';
+
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 @Injectable({ providedIn: 'root' })
@@ -52,6 +71,15 @@ export class ProfileService {
 
   save(fields: ProfileFields): Promise<Profile> {
     return firstValueFrom(this.http.put<Profile>('/api/profile', fields));
+  }
+
+  /** F4.7: whether AI help is switched on (`ANTHROPIC_API_KEY` set on the server). */
+  async assistAvailable(): Promise<boolean> {
+    return (await firstValueFrom(this.http.get<{ available: boolean }>('/api/message-assist'))).available;
+  }
+
+  async assist(mode: AssistMode, text: string, language: AssistLanguage): Promise<string> {
+    return (await firstValueFrom(this.http.post<{ text: string }>('/api/message-assist', { mode, text, language }))).text;
   }
 
   saveMembers(members: Member[]): Promise<Profile> {

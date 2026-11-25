@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
+import { MAX_OWN_MESSAGE_CHARS } from '@apartment-hunter/shared';
 import { z } from 'zod';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator.js';
 import {
@@ -44,6 +45,8 @@ const profileSchema = z.object({
   smoker: z.boolean(),
   aboutText: optionalText(5000),
   messageLanguage: z.enum(['de', 'en']),
+  // F4.7; optional so older clients that do not send it keep the saved text.
+  ownMessage: optionalText(MAX_OWN_MESSAGE_CHARS).optional(),
 });
 
 const membersSchema = z.object({

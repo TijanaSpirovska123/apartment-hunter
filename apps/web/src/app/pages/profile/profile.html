@@ -77,6 +77,84 @@
       <button mat-flat-button type="submit" [disabled]="form.invalid || members.invalid || busy()">Save profile</button>
     </mat-card-actions>
   </mat-card>
+
+  <mat-card appearance="outlined" class="own-message">
+    <mat-card-header>
+      <mat-card-title>My message</mat-card-title>
+      <mat-card-subtitle>
+        Your own text for landlords. When it is filled in, every Apply starts from it instead of the template, and you
+        can copy it from here.
+      </mat-card-subtitle>
+    </mat-card-header>
+    <mat-card-content>
+      <mat-form-field appearance="outline" class="message-field">
+        <mat-label>Message to landlords</mat-label>
+        <textarea #box matInput rows="12" formControlName="ownMessage"
+          placeholder="Write your message here, or rough notes in any language and press &quot;Write from my notes&quot;."></textarea>
+        <mat-hint>
+          {{ '{title}' }} and {{ '{town}' }} are replaced by the flat's title and town when you apply.
+        </mat-hint>
+        <mat-hint align="end" [class.over]="ownLength() > softLimit">{{ ownLength() }} / {{ softLimit }}</mat-hint>
+        @if (form.controls.ownMessage.hasError('maxlength')) {
+          <mat-error>At most {{ maxOwn }} characters.</mat-error>
+        }
+      </mat-form-field>
+      @if (ownLength() > softLimit) {
+        <p class="warn">Longer than {{ softLimit }} characters: some portals cut longer messages.</p>
+      }
+
+      <div class="message-tools">
+        <button mat-button type="button" (click)="insertPlaceholder(box, '{title}')">
+          <mat-icon>title</mat-icon> Insert {{ '{title}' }}
+        </button>
+        <button mat-button type="button" (click)="insertPlaceholder(box, '{town}')">
+          <mat-icon>location_city</mat-icon> Insert {{ '{town}' }}
+        </button>
+        <button mat-button type="button" (click)="copyOwnMessage()" [disabled]="!ownLength()">
+          <mat-icon>content_copy</mat-icon> Copy
+        </button>
+      </div>
+
+      <div class="assist">
+        <span class="assist-title"><mat-icon>auto_awesome</mat-icon> AI help</span>
+        @if (assistAvailable()) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="assist-language">
+            <mat-label>Language</mat-label>
+            <mat-select [value]="assistLanguage()" (valueChange)="assistLanguage.set($event)">
+              @for (lang of languages; track lang.value) {
+                <mat-option [value]="lang.value">{{ lang.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <button mat-stroked-button type="button" (click)="assist('correct')" [disabled]="!ownLength() || assisting() !== null"
+            matTooltip="Fixes spelling and grammar and keeps your wording; translates it if it is in another language">
+            <mat-icon>spellcheck</mat-icon>
+            {{ assisting() === 'correct' ? 'Correcting…' : 'Fix my mistakes' }}
+          </button>
+          <button mat-stroked-button type="button" (click)="assist('write')" [disabled]="!ownLength() || assisting() !== null"
+            matTooltip="Turns what is in the box (notes in any language) into a full message, using your profile facts">
+            <mat-icon>edit_note</mat-icon>
+            {{ assisting() === 'write' ? 'Writing…' : 'Write from my notes' }}
+          </button>
+          @if (beforeAssist() !== null) {
+            <button mat-button type="button" (click)="undoAssist()"><mat-icon>undo</mat-icon> Undo</button>
+          }
+          <p class="muted assist-note">
+            Sends the text in the box (and, for "Write from my notes", your profile facts above) to Claude. Never your
+            documents or portal logins.
+          </p>
+        } @else {
+          <p class="muted assist-note">
+            Off. Add <code>ANTHROPIC_API_KEY</code> to <code>.env</code> and restart the app to fix mistakes or write
+            the message from notes in any language. Your own message works without it.
+          </p>
+        }
+      </div>
+    </mat-card-content>
+    <mat-card-actions align="end">
+      <button mat-flat-button type="submit" [disabled]="form.invalid || members.invalid || busy()">Save message</button>
+    </mat-card-actions>
+  </mat-card>
 </form>
 
 <mat-card appearance="outlined">

@@ -60,6 +60,8 @@ model ApplicantProfile {
   /// The free text the owner writes about the household.
   aboutText       String?   @map("about_text")
   messageLanguage String    @default("de") @map("message_language")
+  /// F4.7: the owner's own application message; new drafts start from it instead of the template.
+  ownMessage      String?   @map("own_message")
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   members   ApplicantMember[]

@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@apartment-hunter/db';
-import { canApplyOn, writeApplicationMessage, type MessageProfile, type Portal } from '@apartment-hunter/shared';
+import { canApplyOn, startingMessage, type MessageProfile, type Portal } from '@apartment-hunter/shared';
 import { createConnector } from '../connectors/index.js';
 
 // F4.5: the auto-apply policy. A match is sent without asking only when every rule holds; otherwise it is
@@ -107,6 +107,7 @@ export async function autoApply(
     pets: profile.pets,
     smoker: profile.smoker,
     aboutText: profile.aboutText,
+    ownMessage: profile.ownMessage,
     members: profile.members.map((m) => ({ fullName: m.fullName, role: m.role })),
   };
   const documents = [...profile.documents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
@@ -119,7 +120,7 @@ export async function autoApply(
         mode: 'auto',
         status: 'queued',
         queuedAt: now,
-        message: writeApplicationMessage(
+        message: startingMessage(
           messageProfile,
           listing,
           documents.map((d) => d.kind),

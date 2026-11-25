@@ -67,3 +67,59 @@ form {
     }
   }
 }
+
+.own-message {
+  .message-field {
+    width: 100%;
+    padding-top: 16px;
+  }
+
+  .over {
+    color: var(--mat-sys-error);
+  }
+
+  .warn {
+    margin: 4px 0 0;
+    color: var(--mat-sys-error);
+    font: var(--mat-sys-body-small);
+  }
+}
+
+.message-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-top: 8px;
+}
+
+.assist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--mat-sys-surface-container-high);
+
+  .assist-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: var(--mat-sys-title-small);
+
+    mat-icon {
+      color: var(--app-primary);
+    }
+  }
+
+  .assist-language {
+    width: 160px;
+  }
+
+  .assist-note {
+    flex-basis: 100%;
+    margin: 0;
+    font: var(--mat-sys-body-small);
+  }
+}

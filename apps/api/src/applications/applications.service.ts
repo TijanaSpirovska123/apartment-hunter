@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { decryptFile, loadEncryptionKey, uploadsDir } from '@apartment-hunter/db';
-import { canApplyOn, handSendReason, writeApplicationMessage } from '@apartment-hunter/shared';
+import { canApplyOn, handSendReason, startingMessage } from '@apartment-hunter/shared';
 import { PrismaService } from '../prisma.service.js';
 import { ProfileService } from '../profile/profile.service.js';
 
@@ -283,7 +283,7 @@ export class ApplicationsService {
     documentKinds: string[],
   ): Promise<string> {
     const profile = await this.profiles.get(userId);
-    return writeApplicationMessage(profile, listing, documentKinds);
+    return startingMessage(profile, listing, documentKinds);
   }
 }
 

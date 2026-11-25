@@ -20,6 +20,7 @@
     "dev": "nest start --watch"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.10.0",
     "@apartment-hunter/db": "workspace:*",
     "@apartment-hunter/shared": "workspace:*",
     "@nestjs/common": "^12.0.1",

@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_CHARS, writeApplicationMessage, type MessageListing, type MessageProfile } from './message.js';
+import { MAX_MESSAGE_CHARS, fillOwnMessage, startingMessage, writeApplicationMessage, type MessageListing, type MessageProfile } from './message.js';
 
 const profile: MessageProfile = {
   displayName: 'Anna Beispiel',
@@ -68,5 +68,22 @@ describe('writeApplicationMessage (F4.1)', () => {
     expect(message.length).toBeLessThanOrEqual(MAX_MESSAGE_CHARS);
     expect(message).toMatch(/\S…\n\nFolgende Unterlagen/); // cut at a word boundary
     expect(message.endsWith('Anna Beispiel')).toBe(true);
+  });
+});
+
+describe('own message (F4.7)', () => {
+  it('starts from the own message when the profile has one, with {title} and {town} filled in', () => {
+    const own = 'Hallo,\n\nich interessiere mich für „{title}“ in {town}.\n\nViele Grüße\nAnna';
+    expect(startingMessage({ ...profile, ownMessage: own }, listing)).toBe(
+      'Hallo,\n\nich interessiere mich für „Helle 2-Zimmer-Wohnung mit Balkon“ in Freiburg.\n\nViele Grüße\nAnna',
+    );
+  });
+
+  it('leaves no double space when the town is unknown', () => {
+    expect(fillOwnMessage('Ihre Wohnung {town} gefällt mir.', { ...listing, city: null })).toBe('Ihre Wohnung gefällt mir.');
+  });
+
+  it('uses the template when the own message is empty', () => {
+    expect(startingMessage({ ...profile, ownMessage: '  ' }, listing, ['schufa'])).toBe(writeApplicationMessage(profile, listing, ['schufa']));
   });
 });

@@ -6,6 +6,8 @@
 
 /** Portal contact forms cut longer messages; keep a margin under the shortest limit we know. */
 export const MAX_MESSAGE_CHARS = 1200;
+/** F4.7: the own message may be longer while it is written; the editor warns above `MAX_MESSAGE_CHARS`. */
+export const MAX_OWN_MESSAGE_CHARS = 3000;
 
 export interface MessageProfile {
   displayName: string | null;
@@ -17,6 +19,8 @@ export interface MessageProfile {
   pets: boolean;
   smoker: boolean;
   aboutText: string | null;
+  /** F4.7: the owner's own message (Profile page). When set, it replaces the template. */
+  ownMessage?: string | null;
   members: { fullName: string; role: string }[];
 }
 
@@ -121,4 +125,28 @@ export function writeApplicationMessage(
     return build(shortened);
   }
   return build('').slice(0, MAX_MESSAGE_CHARS);
+}
+
+/** Placeholders the owner can put in their own message (F4.7); filled per flat. */
+export const OWN_MESSAGE_PLACEHOLDERS = ['{title}', '{town}'] as const;
+
+/** F4.7: the owner's own message with `{title}` and `{town}` filled in for this flat. */
+export function fillOwnMessage(text: string, listing: MessageListing): string {
+  const town = listing.city?.trim() ?? '';
+  return text
+    .replaceAll('{title}', listing.title.trim())
+    .replaceAll('{town}', town)
+    // A placeholder left empty (no town known) must not leave "in ," or a double space behind.
+    .replace(/ +([,.!?])/g, '$1')
+    .replace(/ {2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * The message a new application starts with: the owner's own message when the profile has one (F4.7),
+ * otherwise the template (`writeApplicationMessage`).
+ */
+export function startingMessage(profile: MessageProfile, listing: MessageListing, documentKinds: string[] = []): string {
+  const own = profile.ownMessage?.trim();
+  return own ? fillOwnMessage(own, listing) : writeApplicationMessage(profile, listing, documentKinds);
 }

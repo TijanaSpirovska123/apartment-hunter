@@ -12,6 +12,8 @@ export interface ProfileDto {
   smoker: boolean;
   aboutText: string | null;
   messageLanguage: string;
+  /** F4.7: the owner's own message; new drafts start from it instead of the template. */
+  ownMessage: string | null;
   members: MemberDto[];
 }
 
@@ -21,7 +23,8 @@ export interface MemberDto {
   role: string;
 }
 
-export type ProfileUpdate = Omit<ProfileDto, 'members'>;
+/** `ownMessage` left out keeps the saved text (clients from before F4.7). */
+export type ProfileUpdate = Omit<ProfileDto, 'members' | 'ownMessage'> & { ownMessage?: string | null };
 
 @Injectable()
 export class ProfileService {
@@ -77,6 +80,7 @@ export class ProfileService {
       smoker: p.smoker,
       aboutText: p.aboutText,
       messageLanguage: p.messageLanguage,
+      ownMessage: p.ownMessage,
       members: p.members.map(({ id, fullName, role }) => ({ id, fullName, role })),
     };
   }
