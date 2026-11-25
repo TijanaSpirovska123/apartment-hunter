@@ -2,7 +2,9 @@ import type { Portal } from './portal.js';
 
 /**
  * F4.2: portals the app can send applications on (each needs its own form script): WG-Gesucht (F4.3).
- * ImmoScout24 is sent by hand (F4.4); Kleinanzeigen gets a one-tap sender in F4.4b.
+ * Every other portal is sent by hand (F4.4). Kleinanzeigen too (owner's decision, 2026-11-25): no sender, since
+ * Kleinanzeigen blocks whole IP ranges it finds suspicious (seen on the owner's login) and its bot detection could
+ * get the account flagged.
  */
 export const APPLY_PORTALS: readonly Portal[] = ['wggesucht'];
 
@@ -10,24 +12,22 @@ export function canApplyOn(portal: string): portal is Portal {
   return (APPLY_PORTALS as readonly string[]).includes(portal);
 }
 
+/** Why a portal is sent by hand. ImmoScout24 answers the app's browser with HTTP 401 "Ich bin kein Roboter". */
+const HAND_SEND_WHY: Partial<Record<Portal, string>> = {
+  immoscout24: 'ImmoScout24 blocks automated browsers, so you send this one yourself.',
+  kleinanzeigen: 'Kleinanzeigen is sent by hand, so the app never risks your account there: send it in the landlord chat yourself.',
+  immosuchmaschine: 'immosuchmaschine.de only links to the flat on its own site, so you send this one yourself there.',
+  ohnemakler: 'The app has no sender for ohne-makler.net, so you contact the landlord yourself there.',
+  vonovia: 'The app has no sender for Vonovia, so you use the contact form on its site yourself.',
+  immobilienmarkt1a: 'The app has no sender for 1a-immobilienmarkt.de, so you use the contact form on the exposé yourself.',
+};
+
 /**
  * F4.4: on portals without a sender the owner sends by hand ("Copy & open", then "Mark as sent").
- * ImmoScout24 stays hand-sent: its website answers the app's browser with HTTP 401 "Ich bin kein Roboter"
- * (checked 2026-11-24), and bot protection is never worked around.
+ * Bot protection is never worked around.
  */
 export function handSendReason(portal: string): string {
-  const why =
-    portal === 'immoscout24'
-      ? 'ImmoScout24 blocks automated browsers, so you send this one yourself.'
-      : portal === 'immosuchmaschine'
-        ? 'immosuchmaschine.de only links to the flat on its own site, so you send this one yourself there.'
-        : portal === 'ohnemakler'
-          ? 'The app has no sender for ohne-makler.net, so you contact the landlord yourself there.'
-          : portal === 'vonovia'
-            ? 'The app has no sender for Vonovia, so you use the contact form on its site yourself.'
-            : portal === 'immobilienmarkt1a'
-              ? 'The app has no sender for 1a-immobilienmarkt.de, so you use the contact form on the exposé yourself.'
-              : `The app cannot send on ${portal} yet.`;
+  const why = HAND_SEND_WHY[portal as Portal] ?? `The app cannot send on ${portal} yet.`;
   return `${why} Copy the message, send it on the portal, then press "Mark as sent".`;
 }
 
