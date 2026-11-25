@@ -36,6 +36,7 @@ const HOSTS: Record<Portal, string> = {
   immosuchmaschine: 'immosuchmaschine.de',
   ohnemakler: 'ohne-makler.net',
   vonovia: 'vonovia.de',
+  immobilienmarkt1a: '1a-immobilienmarkt.de',
 };
 
 /** Rejects a search URL that belongs to another site. */

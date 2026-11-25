@@ -9,6 +9,7 @@ export const PORTALS = [
   'immosuchmaschine',
   'ohnemakler',
   'vonovia',
+  'immobilienmarkt1a',
 ] as const;
 
 export type Portal = (typeof PORTALS)[number];

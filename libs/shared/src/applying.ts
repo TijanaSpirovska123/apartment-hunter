@@ -25,7 +25,9 @@ export function handSendReason(portal: string): string {
           ? 'The app has no sender for ohne-makler.net, so you contact the landlord yourself there.'
           : portal === 'vonovia'
             ? 'The app has no sender for Vonovia, so you use the contact form on its site yourself.'
-            : `The app cannot send on ${portal} yet.`;
+            : portal === 'immobilienmarkt1a'
+              ? 'The app has no sender for 1a-immobilienmarkt.de, so you use the contact form on the exposé yourself.'
+              : `The app cannot send on ${portal} yet.`;
   return `${why} Copy the message, send it on the portal, then press "Mark as sent".`;
 }
 

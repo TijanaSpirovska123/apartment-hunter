@@ -129,6 +129,14 @@ export function vonoviaUrls(area: SearchArea): string[] {
   return [`https://www.vonovia.de/zuhause-finden/immobilien?${params}`];
 }
 
+/**
+ * 1a-immobilienmarkt.de has a page per town (`/suchen/<town>/wohnung-mieten.html`, slug like "muenchen",
+ * "freiburg-im-breisgau") that also shows a few flats nearby; no radius in the URL. One URL: the search's town.
+ */
+export function immobilienmarkt1aUrls(area: SearchArea): string[] {
+  return [`https://www.1a-immobilienmarkt.de/suchen/${slugify(area.name)}/wohnung-mieten.html?sort_type=newest`];
+}
+
 /** Every URL that can be built without asking a portal, per portal. Kleinanzeigen needs its lookup first. */
 export function sourceUrls(area: SearchArea): {
   immoscout24: string[];
@@ -136,6 +144,7 @@ export function sourceUrls(area: SearchArea): {
   immosuchmaschine: string[];
   ohnemakler: string[];
   vonovia: string[];
+  immobilienmarkt1a: string[];
 } {
   return {
     immoscout24: [immoscout24Url(area)],
@@ -143,6 +152,7 @@ export function sourceUrls(area: SearchArea): {
     immosuchmaschine: immosuchmaschineUrls(area),
     ohnemakler: ohneMaklerUrls(area),
     vonovia: vonoviaUrls(area),
+    immobilienmarkt1a: immobilienmarkt1aUrls(area),
   };
 }
 

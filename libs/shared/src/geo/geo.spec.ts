@@ -4,6 +4,7 @@ import {
   immosuchmaschineUrls,
   ohneMaklerUrls,
   vonoviaUrls,
+  immobilienmarkt1aUrls,
   kleinanzeigenRadius,
   kleinanzeigenUrl,
   locateListing,
@@ -105,6 +106,13 @@ describe('source URLs (F1.7)', () => {
       'https://www.vonovia.de/zuhause-finden/immobilien?rentType=miete&immoType=wohnung&city=Leipzig&latitude=51.34200&longitude=12.37470&perimeter=10&orderBy=date_asc',
     ]);
     expect(new URL(vonoviaUrls({ ...freiburg, radiusKm: 100 })[0]).searchParams.get('perimeter')).toBe('50');
+  });
+
+  it("1a-immobilienmarkt.de: the page of the search's town (F2.12)", () => {
+    expect(immobilienmarkt1aUrls(freiburg)).toEqual([
+      'https://www.1a-immobilienmarkt.de/suchen/freiburg-im-breisgau/wohnung-mieten.html?sort_type=newest',
+    ]);
+    expect(immobilienmarkt1aUrls({ ...leipzig, name: 'München' })[0]).toContain('/suchen/muenchen/');
   });
 });
 

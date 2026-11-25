@@ -2,6 +2,7 @@ import type { Portal, PortalConnector } from '@apartment-hunter/shared';
 import { ImmonetConnector, ImmoweltConnector } from './aviv.js';
 import type { BrowserSearchOptions } from './browser.js';
 import { ImmoScout24Connector } from './immoscout24.js';
+import { Immobilienmarkt1aConnector } from './immobilienmarkt1a.js';
 import { ImmosuchmaschineConnector } from './immosuchmaschine.js';
 import { KleinanzeigenConnector } from './kleinanzeigen.js';
 import { OhneMaklerConnector } from './ohnemakler.js';
@@ -26,5 +27,7 @@ export function createConnector(portal: Portal, options: BrowserSearchOptions = 
       return new OhneMaklerConnector(options);
     case 'vonovia':
       return new VonoviaConnector(options);
+    case 'immobilienmarkt1a':
+      return new Immobilienmarkt1aConnector(options);
   }
 }

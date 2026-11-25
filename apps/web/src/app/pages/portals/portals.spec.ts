@@ -49,7 +49,7 @@ describe('PortalsPage', () => {
   it('shows each portal with its status and the portal-login command', async () => {
     const { el } = await render([wg]);
     const cards = Array.from(el.querySelectorAll('.portal'));
-    expect(cards).toHaveLength(7);
+    expect(cards).toHaveLength(8);
     const wgCard = cards.find((c) => c.textContent?.includes('WG-Gesucht'))!;
     expect(wgCard.querySelector('.status')?.textContent?.trim()).toBe('Logged in');
     expect(wgCard.textContent).toContain('pnpm portal-login wggesucht');

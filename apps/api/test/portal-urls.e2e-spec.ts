@@ -49,7 +49,7 @@ describe('portal URLs (e2e)', () => {
 
   it('lists every crawled portal with its URLs; never Immowelt', async () => {
     const { body } = await http().get('/api/portal-urls').set('Cookie', cookie).expect(200);
-    expect(body.map((p: { portal: string }) => p.portal)).toEqual(['immoscout24', 'kleinanzeigen', 'wggesucht', 'immosuchmaschine', 'ohnemakler', 'vonovia']);
+    expect(body.map((p: { portal: string }) => p.portal)).toEqual(['immoscout24', 'kleinanzeigen', 'wggesucht', 'immosuchmaschine', 'ohnemakler', 'vonovia', 'immobilienmarkt1a']);
     expect(body[3]).toEqual({ portal: 'immosuchmaschine', urls: [] });
   });
 

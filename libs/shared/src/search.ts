@@ -16,6 +16,7 @@ export const CRAWL_PORTALS = [
   'immosuchmaschine',
   'ohnemakler',
   'vonovia',
+  'immobilienmarkt1a',
 ] as const satisfies readonly Portal[];
 
 export function isCrawlPortal(portal: string): portal is (typeof CRAWL_PORTALS)[number] {
@@ -32,6 +33,7 @@ export const PORTAL_HOSTS: Record<Portal, string> = {
   immosuchmaschine: 'immosuchmaschine.de',
   ohnemakler: 'ohne-makler.net',
   vonovia: 'vonovia.de',
+  immobilienmarkt1a: '1a-immobilienmarkt.de',
 };
 
 /** True when `url` is an http(s) URL on the portal's own site. */

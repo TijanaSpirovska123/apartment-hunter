@@ -9,6 +9,7 @@ import {
 } from './block.js';
 import { uniqueListings, type RawCard } from './browser.js';
 import { normalizeImmoScoutItem, parseMobileResponse, toMobileSearchUrl } from './immoscout24.js';
+import { normalize1a, parse1aPlace } from './immobilienmarkt1a.js';
 import { normalizeImmosuchmaschine, parseZipCity } from './immosuchmaschine.js';
 import { normalizeKleinanzeigen } from './kleinanzeigen.js';
 import { normalizeOhneMakler, parseOhneMaklerPlace } from './ohnemakler.js';
@@ -467,5 +468,48 @@ describe('Vonovia (F2.11)', () => {
   it('accepts only vonovia.de search URLs', () => {
     expect(() => assertPortalUrl('vonovia', 'https://www.vonovia.de/zuhause-finden/immobilien?city=Leipzig')).not.toThrow();
     expect(() => assertPortalUrl('vonovia', 'https://www.ohne-makler.net/')).toThrow();
+  });
+});
+
+describe('1a-immobilienmarkt.de (F2.12)', () => {
+  const ia = (patch: Partial<RawCard> = {}) =>
+    card({
+      href: 'https://www.1a-immobilienmarkt.de/expose/27865922.html',
+      img: 'https://www.1a-immobilienmarkt.de/daten/436480/59/22/436480_27865922_245857_table.jpg',
+      fields: {
+        title: 'EUTRITZSCH + 2 RAUM MIETWOHNUNG + BALKON + AB SOFORT + NEU RENOVIERT - Leipzig',
+        place: 'Delitzscher Straße 140, 04129 Leipzig / Eutritzsch',
+        price: '615 EUR Kaltmiete',
+        company: 'Immaxi Immobilien',
+      },
+      lists: { boxes: ['47,29 m² Wohnfläche', '2 Zimmer', 'Wohnung'] },
+      ...patch,
+    });
+
+  it('reads a card (layout as of 2026-11-25)', () => {
+    expect(normalize1a(ia())).toMatchObject({
+      portal: 'immobilienmarkt1a',
+      externalId: '27865922',
+      url: 'https://www.1a-immobilienmarkt.de/expose/27865922.html',
+      title: 'EUTRITZSCH + 2 RAUM MIETWOHNUNG + BALKON + AB SOFORT + NEU RENOVIERT',
+      address: 'Delitzscher Straße 140, 04129 Leipzig / Eutritzsch',
+      zip: '04129',
+      city: 'Leipzig',
+      rooms: 2,
+      m2: 47.29,
+      coldRentEur: 615,
+      warmRentEur: null,
+      description: 'Anbieter: Immaxi Immobilien',
+    });
+  });
+
+  it('keeps a warm rent apart and skips cards without an exposé link', () => {
+    expect(normalize1a(ia({ fields: { price: '1.050 EUR Warmmiete' } }))).toMatchObject({ coldRentEur: null, warmRentEur: 1050 });
+    expect(normalize1a(ia({ href: 'https://www.1a-immobilienmarkt.de/' }))).toBeNull();
+  });
+
+  it('reads places without a street or district', () => {
+    expect(parse1aPlace('04416 Markkleeberg')).toEqual({ address: '04416 Markkleeberg', zip: '04416', city: 'Markkleeberg' });
+    expect(parse1aPlace(null)).toEqual({ address: null, zip: null, city: null });
   });
 });
