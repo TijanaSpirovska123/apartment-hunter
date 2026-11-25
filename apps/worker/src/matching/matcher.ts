@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@apartment-hunter/db';
 import { locateListing } from '@apartment-hunter/shared/geo';
 import type { PgBoss } from 'pg-boss';
+import { autoApply } from '../apply/auto-apply.js';
 import { ensureMatchQueue, MATCH_QUEUE, type MatchJobData } from '../ingest/ingest.js';
 import { notifyMatch } from '../notify/owner.js';
 import { hardFilter, type FilterListing, type FilterSearch } from './hard-filter.js';
@@ -78,6 +79,7 @@ async function scoreMatch(
       data: { decision: 'notify', reasons: { hardFilter: [], reason: UNSCORED_REASON, scored: false } },
     });
     log(`[score] ${listing.portal} "${shortTitle(listing.title)}" → search "${search.name}": NOTIFY (AI scoring off)`);
+    if (search.autoApply) log(`[auto-apply] "${search.name}": not sent automatically: no AI score (auto-apply needs ANTHROPIC_API_KEY)`);
     await toBell(db, listing, search);
     return true;
   }
@@ -102,7 +104,20 @@ async function scoreMatch(
     `[score] ${listing.portal} "${shortTitle(listing.title)}" → search "${search.name}": ${result.score}/100 ` +
       `(min ${search.minScore}) → ${notify ? 'NOTIFY' : 'skip'}: ${result.one_line_reason}`,
   );
-  if (notify) await toBell(db, listing, search);
+  if (notify) {
+    // F4.5: send without asking when the search's auto-apply policy allows it.
+    const auto = await autoApply(db, listing, search, { score: result.score, fallback: result.fallback });
+    if ('applicationId' in auto) {
+      await db.listingMatch.updateMany({
+        where: { searchId: search.id, listingId: listing.id, decision: 'notify' },
+        data: { decision: 'auto_apply' },
+      });
+      log(`[auto-apply] ${listing.portal} "${shortTitle(listing.title)}" → search "${search.name}": queued to send`);
+    } else if (search.autoApply) {
+      log(`[auto-apply] ${listing.portal} "${shortTitle(listing.title)}" → search "${search.name}": not sent automatically: ${auto.skipped}`);
+    }
+    await toBell(db, listing, search);
+  }
   return notify;
 }
 

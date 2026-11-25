@@ -239,8 +239,9 @@
       </div>
       @if (form.controls.autoApply.value) {
         <p class="muted wide">
-          Only on portals that allow it and only for flats scoring at least {{ form.controls.minScore.value }}. Otherwise
-          you get a one-tap Apply button.
+          Sends by itself only on WG-Gesucht (with its saved login), only for flats the AI scores at least
+          {{ form.controls.minScore.value }} (needs an Anthropic API key), and never twice for the same flat. Everything
+          else lands in the bell with an Apply button.
         </p>
       }
     </mat-card-content>
