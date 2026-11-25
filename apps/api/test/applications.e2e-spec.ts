@@ -1,6 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import request from 'supertest';
+import { encryptFile, loadEncryptionKey } from '@apartment-hunter/db';
 import { APPLY_PORTALS, type Portal } from '@apartment-hunter/shared';
 import { AppModule } from '../src/app.module.js';
 import { hashSessionToken, newSessionToken, SESSION_COOKIE } from '../src/auth/session-token.js';
@@ -204,6 +207,46 @@ describe('applications (e2e)', () => {
       expect((await db.setting.findUniqueOrThrow({ where: { key: 'applying_paused' } })).value).toBe(true);
       await http().put('/api/sending').set('Cookie', cookie).send({ paused: false }).expect(200);
       await http().put('/api/sending').set('Cookie', cookie).send({ paused: 'no' }).expect(400);
+    });
+
+    it('F4.6: lists applications with documents and screenshot; a failed one can be sent again, once', async () => {
+      const { body: draft } = await http().post('/api/applications/draft').set('Cookie', cookie).send({ listingId });
+      const png = Buffer.from('89504e470d0a1a0a-fake-png');
+      const screenshotKey = 'screenshots/e2e-test.bin';
+      await mkdir(resolve(process.env.UPLOADS_DIR as string, 'screenshots'), { recursive: true });
+      await writeFile(resolve(process.env.UPLOADS_DIR as string, screenshotKey), encryptFile(png, loadEncryptionKey()));
+      await db.application.update({
+        where: { id: draft.id },
+        data: { status: 'failed', error: 'Validation error on the form', documentIds: [docs.schufa], screenshotKey, startedAt: new Date() },
+      });
+
+      await http().get('/api/applications').expect(401);
+      const { body: list } = await http().get('/api/applications').set('Cookie', cookie).expect(200);
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({
+        id: draft.id,
+        listingTitle: 'Wohnung a',
+        city: 'Freiburg',
+        status: 'failed',
+        error: 'Validation error on the form',
+        hasScreenshot: true,
+        documents: [{ id: docs.schufa, kind: 'schufa', filename: 'schufa.pdf' }],
+      });
+      expect((await http().get('/api/applications').set('Cookie', otherCookie).expect(200)).body).toEqual([]);
+
+      const shot = await http().get(`/api/applications/${draft.id}/screenshot`).set('Cookie', cookie).expect(200);
+      expect(shot.headers['content-type']).toBe('image/png');
+      expect(shot.headers['cache-control']).toBe('no-store');
+      expect(Buffer.from(shot.body).equals(png)).toBe(true);
+      await http().get(`/api/applications/${draft.id}/screenshot`).set('Cookie', otherCookie).expect(404);
+
+      await http().post(`/api/applications/${draft.id}/retry`).set('Cookie', otherCookie).expect(404);
+      const again = await http().post(`/api/applications/${draft.id}/retry`).set('Cookie', cookie).expect(200);
+      expect(again.body).toMatchObject({ status: 'queued', error: null });
+      await http().post(`/api/applications/${draft.id}/retry`).set('Cookie', cookie).expect(409);
+      await db.application.delete({ where: { id: draft.id } });
+      // The uploads folder is shared with the profile tests, which count its files.
+      await rm(resolve(process.env.UPLOADS_DIR as string, 'screenshots'), { recursive: true, force: true });
     });
   });
 });

@@ -1,0 +1,120 @@
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<div class="head">
+  <h1>Applications</h1>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="status-filter">
+    <mat-label>Show</mat-label>
+    <mat-select [value]="filter()" (valueChange)="filter.set($event)">
+      <mat-option value="all">All ({{ counts().all }})</mat-option>
+      <mat-option value="attention">Needs a look ({{ counts().attention }})</mat-option>
+      <mat-option value="waiting">Waiting to send ({{ counts().waiting }})</mat-option>
+      <mat-option value="sent">Sent ({{ counts().sent }})</mat-option>
+      <mat-option value="draft">Drafts ({{ counts().draft }})</mat-option>
+    </mat-select>
+  </mat-form-field>
+</div>
+
+@if (!loading() && shown().length === 0) {
+  <p class="empty">
+    @if (filter() === 'all') {
+      No applications yet. Press Apply on a flat in the bell or on the Matches page.
+    } @else {
+      Nothing here.
+    }
+  </p>
+}
+
+<ul class="list">
+  @for (a of shown(); track a.id) {
+    <li class="application">
+      <div class="top">
+        @if (a.imageUrl) {
+          <img class="photo" [src]="a.imageUrl" alt="" loading="lazy" referrerpolicy="no-referrer" />
+        } @else {
+          <div class="photo placeholder"><mat-icon>home</mat-icon></div>
+        }
+        <div class="content">
+          <span class="title">{{ a.listingTitle }}</span>
+          <div class="facts">
+            @if (rent(a); as r) {
+              <span class="rent">{{ r }}</span>
+            }
+            @if (town(a); as t) {
+              <span>{{ t }}</span>
+            }
+            <span class="muted">{{ portalName(a.portal) }}</span>
+          </div>
+          <div class="state">
+            <span class="status" [class]="'status-' + a.status">
+              <mat-icon>{{ statusText[a.status]?.icon ?? 'help' }}</mat-icon>
+              {{ statusText[a.status]?.label ?? a.status }}
+            </span>
+            @if (a.status !== 'draft') {
+              <span class="muted">{{ modeText[a.mode] ?? a.mode }}</span>
+            }
+            @if (a.sentAt) {
+              <span class="muted">sent {{ a.sentAt | date: 'd MMM, HH:mm' }}</span>
+            } @else if (a.queuedAt) {
+              <span class="muted">queued {{ a.queuedAt | date: 'd MMM, HH:mm' }}</span>
+            } @else {
+              <span class="muted">created {{ a.createdAt | date: 'd MMM, HH:mm' }}</span>
+            }
+          </div>
+        </div>
+      </div>
+
+      @if (a.error) {
+        <p class="error"><mat-icon>error_outline</mat-icon>{{ a.error }}</p>
+      }
+      @if (a.status === 'needs_user') {
+        <p class="hint">
+          The app stopped and did not repeat the send: check on {{ portalName(a.portal) }} whether the message arrived.
+        </p>
+      }
+
+      <details class="message">
+        <summary>Message{{ a.documents.length ? ' · ' + a.documents.length + ' document(s)' : '' }}</summary>
+        <p class="text">{{ a.message }}</p>
+        @if (a.documents.length) {
+          <ul class="documents">
+            @for (d of a.documents; track d.id) {
+              <li><mat-icon>picture_as_pdf</mat-icon>{{ d.filename }}</li>
+            }
+          </ul>
+        }
+      </details>
+
+      @if (screenshots()[a.id]; as src) {
+        <img class="screenshot" [src]="src" alt="Screenshot of the send" />
+      }
+
+      <div class="actions">
+        <button mat-button type="button" (click)="open(a)">
+          <mat-icon>open_in_new</mat-icon>
+          Open flat
+        </button>
+        @if (a.hasScreenshot) {
+          <button mat-button type="button" (click)="toggleScreenshot(a)">
+            <mat-icon>image</mat-icon>
+            {{ screenshots()[a.id] ? 'Hide screenshot' : 'Screenshot' }}
+          </button>
+        }
+        <span class="spacer"></span>
+        @if (a.status === 'draft' || a.status === 'queued') {
+          <button mat-stroked-button type="button" (click)="edit(a)">
+            <mat-icon>edit_note</mat-icon>
+            {{ a.status === 'draft' ? 'Edit / send' : 'View' }}
+          </button>
+        }
+        @if (a.status === 'failed') {
+          <button mat-flat-button type="button" (click)="retry(a)" [disabled]="busy() === a.id">
+            <mat-icon>replay</mat-icon>
+            Send again
+          </button>
+        }
+      </div>
+    </li>
+  }
+</ul>

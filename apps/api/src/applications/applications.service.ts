@@ -1,4 +1,7 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { decryptFile, loadEncryptionKey, uploadsDir } from '@apartment-hunter/db';
 import { canApplyOn, handSendReason, writeApplicationMessage } from '@apartment-hunter/shared';
 import { PrismaService } from '../prisma.service.js';
 import { ProfileService } from '../profile/profile.service.js';
@@ -27,6 +30,22 @@ export interface ApplicationDto {
   /** Why Send is not possible right now (portal without a sender yet, not logged in), or null. F4.2. */
   sendBlockedReason: string | null;
 }
+
+/** F4.6: one row of the Applications page. */
+export interface ApplicationListItem extends ApplicationDto {
+  city: string | null;
+  zip: string | null;
+  imageUrl: string | null;
+  coldRentEur: number | null;
+  warmRentEur: number | null;
+  /** The documents named in the message / attached, as they are now on the Profile page (deleted ones left out). */
+  documents: { id: string; kind: string; filename: string }[];
+  /** A confirmation or error screenshot of the send exists (GET :id/screenshot). */
+  hasScreenshot: boolean;
+  startedAt: string | null;
+}
+
+const num = (v: { toString(): string } | null) => (v == null ? null : Number(v.toString()));
 
 const findRow = (prisma: PrismaService, userId: string, id: string) =>
   prisma.db.application.findFirst({
@@ -70,6 +89,69 @@ export class ApplicationsService {
       },
     });
     return this.dto(await this.find(userId, row.id));
+  }
+
+  /** F4.6: every application of the user, newest first, with the flat, its documents and the send's outcome. */
+  async list(userId: string): Promise<ApplicationListItem[]> {
+    const [rows, documents] = await Promise.all([
+      this.prisma.db.application.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          listing: {
+            select: {
+              title: true, url: true, portal: true, city: true, zip: true, landlordType: true,
+              imageUrls: true, coldRentEur: true, warmRentEur: true,
+            },
+          },
+        },
+      }),
+      this.prisma.db.document.findMany({ where: { profile: { userId } }, select: { id: true, kind: true, filename: true } }),
+    ]);
+    const docs = new Map(documents.map((d) => [d.id, d]));
+    const blocked = new Map<string, string | null>();
+    const items: ApplicationListItem[] = [];
+    for (const row of rows) {
+      const portal = row.listing.portal;
+      if (!blocked.has(portal)) blocked.set(portal, await this.sendBlockedReason(userId, portal));
+      items.push({
+        ...toDto(row),
+        sendBlockedReason: blocked.get(portal) ?? null,
+        city: row.listing.city,
+        zip: row.listing.zip,
+        imageUrl: row.listing.imageUrls[0] ?? null,
+        coldRentEur: num(row.listing.coldRentEur),
+        warmRentEur: num(row.listing.warmRentEur),
+        documents: row.documentIds.flatMap((id) => (docs.has(id) ? [docs.get(id)!] : [])),
+        hasScreenshot: row.screenshotKey !== null,
+        startedAt: row.startedAt?.toISOString() ?? null,
+      });
+    }
+    return items;
+  }
+
+  /** F4.6: the decrypted PNG of the send (confirmation or error page). Only for the owner; never a public link. */
+  async screenshot(userId: string, id: string): Promise<Buffer> {
+    const row = await this.prisma.db.application.findFirst({ where: { id, userId }, select: { screenshotKey: true } });
+    if (!row?.screenshotKey) throw new NotFoundException('No screenshot for this application');
+    return decryptFile(await readFile(resolve(uploadsDir(), row.screenshotKey)), loadEncryptionKey());
+  }
+
+  /**
+   * F4.6: sends a failed application again (same message and documents). Only `failed`: a `needs_user` send may
+   * have arrived, so it is never repeated from here. Checked like Send (sender, login); counts towards the 10/hour.
+   */
+  async retry(userId: string, id: string): Promise<ApplicationDto> {
+    const row = await this.find(userId, id);
+    if (row.status !== 'failed') throw new ConflictException('Only a failed application can be sent again');
+    const blocked = await this.sendBlockedReason(userId, row.listing.portal);
+    if (blocked) throw new UnprocessableEntityException(blocked);
+    const { count } = await this.prisma.db.application.updateMany({
+      where: { id, userId, status: 'failed' },
+      data: { status: 'queued', queuedAt: new Date(), startedAt: null, error: null },
+    });
+    if (count === 0) throw new ConflictException('Only a failed application can be sent again');
+    return this.dto(await this.find(userId, id));
   }
 
   async get(userId: string, id: string): Promise<ApplicationDto> {

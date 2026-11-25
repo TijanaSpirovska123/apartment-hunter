@@ -28,6 +28,18 @@ export interface Application {
   sendBlockedReason: string | null;
 }
 
+/** F4.6: one row of the Applications page. */
+export interface ApplicationListItem extends Application {
+  city: string | null;
+  zip: string | null;
+  imageUrl: string | null;
+  coldRentEur: number | null;
+  warmRentEur: number | null;
+  documents: { id: string; kind: string; filename: string }[];
+  hasScreenshot: boolean;
+  startedAt: string | null;
+}
+
 /** The kill switch (F4.2). */
 export interface SendingSettings {
   paused: boolean;
@@ -68,6 +80,21 @@ export class ApplicationsService {
   /** Back to draft while it is still waiting in the queue. */
   cancel(id: string): Promise<Application> {
     return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/cancel`, {}));
+  }
+
+  /** F4.6: all applications, newest first. */
+  list(): Promise<ApplicationListItem[]> {
+    return firstValueFrom(this.http.get<ApplicationListItem[]>('/api/applications'));
+  }
+
+  /** F4.6: the send's screenshot as a Blob (shown through an object URL; never a public link). */
+  screenshot(id: string): Promise<Blob> {
+    return firstValueFrom(this.http.get(`/api/applications/${id}/screenshot`, { responseType: 'blob' }));
+  }
+
+  /** F4.6: queues a failed application again. */
+  retry(id: string): Promise<Application> {
+    return firstValueFrom(this.http.post<Application>(`/api/applications/${id}/retry`, {}));
   }
 
   sending(): Promise<SendingSettings> {

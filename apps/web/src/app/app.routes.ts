@@ -51,6 +51,12 @@ export const routes: Routes = [
     title: 'Matches · Apartment Hunter',
   },
   {
+    path: 'applications',
+    canActivate: [signedInGuard],
+    loadComponent: () => import('./pages/applications/applications').then((m) => m.ApplicationsPage),
+    title: 'Applications · Apartment Hunter',
+  },
+  {
     path: 'notifications',
     canActivate: [signedInGuard],
     loadComponent: () => import('./pages/notifications/notifications').then((m) => m.NotificationsPage),

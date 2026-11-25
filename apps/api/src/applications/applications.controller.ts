@@ -1,8 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { MAX_MESSAGE_CHARS } from '@apartment-hunter/shared';
 import { z } from 'zod';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator.js';
-import { ApplicationsService, type ApplicationDto } from './applications.service.js';
+import { ApplicationsService, type ApplicationDto, type ApplicationListItem } from './applications.service.js';
 
 const draftSchema = z.object({ listingId: z.uuid() });
 const regenerateSchema = z.object({ documentIds: z.array(z.uuid()).max(20).optional() });
@@ -21,6 +22,32 @@ export class ApplicationsController {
   @HttpCode(200)
   draft(@CurrentUser() user: AuthUser, @Body({ schema: draftSchema }) body: z.output<typeof draftSchema>): Promise<ApplicationDto> {
     return this.applications.draft(user.id, body.listingId);
+  }
+
+  /** F4.6: all applications, newest first. */
+  @Get()
+  list(@CurrentUser() user: AuthUser): Promise<ApplicationListItem[]> {
+    return this.applications.list(user.id);
+  }
+
+  /** F4.6: the send's screenshot (decrypted PNG), never cached. */
+  @Get(':id/screenshot')
+  async screenshot(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response): Promise<void> {
+    const png = await this.applications.screenshot(user.id, id);
+    res.set({
+      'Content-Type': 'image/png',
+      'Content-Length': String(png.length),
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(png);
+  }
+
+  /** F4.6: queues a failed application again. */
+  @Post(':id/retry')
+  @HttpCode(200)
+  retry(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<ApplicationDto> {
+    return this.applications.retry(user.id, id);
   }
 
   @Get(':id')
