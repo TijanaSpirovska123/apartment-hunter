@@ -21,6 +21,8 @@ export const PORTAL_START_URLS: Record<Portal, string> = {
   immosuchmaschine: 'https://www.immosuchmaschine.de/',
   // No login needed to read; the landlord is contacted on the site by hand (F2.10).
   ohnemakler: 'https://www.ohne-makler.net/',
+  // No login needed to read; the owner contacts Vonovia on its site by hand (F2.11).
+  vonovia: 'https://www.vonovia.de/',
 };
 
 export interface PortalLoginArgs {

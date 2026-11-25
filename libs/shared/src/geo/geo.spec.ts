@@ -3,6 +3,7 @@ import {
   immoscout24Url,
   immosuchmaschineUrls,
   ohneMaklerUrls,
+  vonoviaUrls,
   kleinanzeigenRadius,
   kleinanzeigenUrl,
   locateListing,
@@ -97,6 +98,13 @@ describe('source URLs (F1.7)', () => {
     expect(ohneMaklerUrls({ ...freiburg, radiusKm: 20 })[0]).toMatch(/\/baden-wurttemberg\/freiburg[a-z-]*\/\?sort=date_desc&radius=25$/);
     // Nowhere near one of its towns: nothing to read.
     expect(ohneMaklerUrls({ name: 'Nordsee', lat: 54.5, lng: 7.0, radiusKm: 5 })).toEqual([]);
+  });
+
+  it('Vonovia: one radius search around the coordinates, newest first, at most 50 km (F2.11)', () => {
+    expect(vonoviaUrls(leipzig)).toEqual([
+      'https://www.vonovia.de/zuhause-finden/immobilien?rentType=miete&immoType=wohnung&city=Leipzig&latitude=51.34200&longitude=12.37470&perimeter=10&orderBy=date_asc',
+    ]);
+    expect(new URL(vonoviaUrls({ ...freiburg, radiusKm: 100 })[0]).searchParams.get('perimeter')).toBe('50');
   });
 });
 

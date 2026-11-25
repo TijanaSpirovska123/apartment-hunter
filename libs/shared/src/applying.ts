@@ -23,7 +23,9 @@ export function handSendReason(portal: string): string {
         ? 'immosuchmaschine.de only links to the flat on its own site, so you send this one yourself there.'
         : portal === 'ohnemakler'
           ? 'The app has no sender for ohne-makler.net, so you contact the landlord yourself there.'
-          : `The app cannot send on ${portal} yet.`;
+          : portal === 'vonovia'
+            ? 'The app has no sender for Vonovia, so you use the contact form on its site yourself.'
+            : `The app cannot send on ${portal} yet.`;
   return `${why} Copy the message, send it on the portal, then press "Mark as sent".`;
 }
 

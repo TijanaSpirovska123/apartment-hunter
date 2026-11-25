@@ -109,18 +109,40 @@ export function ohneMaklerUrls(area: SearchArea): string[] {
   return [`https://www.ohne-makler.net/immobilien/wohnung-mieten/${nearest.path}/?sort=date_desc&radius=${radius}`];
 }
 
+/** Vonovia's radius slider goes up to 50 km. */
+export const VONOVIA_MAX_RADIUS_KM = 50;
+
+/**
+ * Vonovia searches a radius around coordinates (`latitude`, `longitude`, `perimeter`; the town name is only shown
+ * in its form), newest first ("date_asc" is its "neuste zuerst"). One URL per search.
+ */
+export function vonoviaUrls(area: SearchArea): string[] {
+  const params = new URLSearchParams({
+    rentType: 'miete',
+    immoType: 'wohnung',
+    city: area.name,
+    latitude: area.lat.toFixed(5),
+    longitude: area.lng.toFixed(5),
+    perimeter: String(Math.min(Math.ceil(area.radiusKm), VONOVIA_MAX_RADIUS_KM)),
+    orderBy: 'date_asc',
+  });
+  return [`https://www.vonovia.de/zuhause-finden/immobilien?${params}`];
+}
+
 /** Every URL that can be built without asking a portal, per portal. Kleinanzeigen needs its lookup first. */
 export function sourceUrls(area: SearchArea): {
   immoscout24: string[];
   wggesucht: string[];
   immosuchmaschine: string[];
   ohnemakler: string[];
+  vonovia: string[];
 } {
   return {
     immoscout24: [immoscout24Url(area)],
     wggesucht: wgGesuchtUrls(area),
     immosuchmaschine: immosuchmaschineUrls(area),
     ohnemakler: ohneMaklerUrls(area),
+    vonovia: vonoviaUrls(area),
   };
 }
 

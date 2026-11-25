@@ -12,6 +12,7 @@ import { normalizeImmoScoutItem, parseMobileResponse, toMobileSearchUrl } from '
 import { normalizeImmosuchmaschine, parseZipCity } from './immosuchmaschine.js';
 import { normalizeKleinanzeigen } from './kleinanzeigen.js';
 import { normalizeOhneMakler, parseOhneMaklerPlace } from './ohnemakler.js';
+import { normalizeVonovia, parseVonoviaList, vonoviaTown } from './vonovia.js';
 import { findEuro, findGermanDate, findM2, findRooms, findZip } from './text.js';
 import { normalizeWgGesucht } from './wggesucht.js';
 
@@ -407,5 +408,64 @@ describe('ohne-makler.net (F2.10)', () => {
   it('accepts only ohne-makler.net search URLs', () => {
     expect(() => assertPortalUrl('ohnemakler', 'https://www.ohne-makler.net/immobilien/wohnung-mieten/sachsen/leipzig/?sort=date_desc&radius=10')).not.toThrow();
     expect(() => assertPortalUrl('ohnemakler', 'https://www.immosuchmaschine.de/')).toThrow();
+  });
+});
+
+describe('Vonovia (F2.11)', () => {
+  // Shape of /api/real-estate/list as the search page received it on 2026-11-25.
+  const item = {
+    wrk_id: '1293630005',
+    titel: '3-Raum-Wohnung in Sanierung',
+    strasse: 'Bornaische Str. 221',
+    plz: '04279',
+    ort: 'Leipzig OT Connewitz',
+    preis: 588.48000000000002,
+    groesse: 74.870000000000005,
+    anzahl_zimmer: 3,
+    preview_img_url: 'https://cdn.expose.vonovia.de/VNA-d431.jpg?width=324&crop=4:3',
+    imageUrls: ['https://cdn.expose.vonovia.de/VNA-d431.jpg?width=324&crop=4:3', 'https://cdn.expose.vonovia.de/CAMP-APP_v1.jpg?width=324&crop=4:3'],
+    slug: '3-raum-wohnung-in-sanierung-82-1293630005',
+    vermarktungsart_kauf: '0',
+    vermarktungsart_miete: '1',
+    lat: 51.292869199999998,
+    lng: 12.388411899999999,
+  };
+
+  it('reads a flat: cold rent, coordinates, no advert pictures', () => {
+    expect(normalizeVonovia(item)).toMatchObject({
+      portal: 'vonovia',
+      externalId: '1293630005',
+      url: 'https://www.vonovia.de/zuhause-finden/immobilien/3-raum-wohnung-in-sanierung-82-1293630005',
+      title: '3-Raum-Wohnung in Sanierung',
+      address: 'Bornaische Str. 221, 04279 Leipzig OT Connewitz',
+      zip: '04279',
+      city: 'Leipzig',
+      lat: 51.2928692,
+      lng: 12.3884119,
+      rooms: 3,
+      m2: 74.87,
+      coldRentEur: 588.48,
+      landlordType: 'commercial',
+      imageUrls: ['https://cdn.expose.vonovia.de/VNA-d431.jpg?width=324&crop=4:3'],
+    });
+  });
+
+  it('skips flats for sale and entries without id or link', () => {
+    expect(normalizeVonovia({ ...item, vermarktungsart_miete: '0' })).toBeNull();
+    expect(normalizeVonovia({ ...item, wrk_id: undefined })).toBeNull();
+    expect(normalizeVonovia({ ...item, slug: undefined })).toBeNull();
+  });
+
+  it('reads the list answer and the town', () => {
+    expect(parseVonoviaList({ paging: { info: { count: 1 } }, results: [item] })).toHaveLength(1);
+    expect(parseVonoviaList({ results: null })).toEqual([]);
+    expect(parseVonoviaList(null)).toEqual([]);
+    expect(vonoviaTown('Breisach am Rhein OT Breisach')).toBe('Breisach am Rhein');
+    expect(vonoviaTown('Markkleeberg')).toBe('Markkleeberg');
+  });
+
+  it('accepts only vonovia.de search URLs', () => {
+    expect(() => assertPortalUrl('vonovia', 'https://www.vonovia.de/zuhause-finden/immobilien?city=Leipzig')).not.toThrow();
+    expect(() => assertPortalUrl('vonovia', 'https://www.ohne-makler.net/')).toThrow();
   });
 });

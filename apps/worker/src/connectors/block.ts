@@ -35,6 +35,7 @@ const HOSTS: Record<Portal, string> = {
   wggesucht: 'wg-gesucht.de',
   immosuchmaschine: 'immosuchmaschine.de',
   ohnemakler: 'ohne-makler.net',
+  vonovia: 'vonovia.de',
 };
 
 /** Rejects a search URL that belongs to another site. */

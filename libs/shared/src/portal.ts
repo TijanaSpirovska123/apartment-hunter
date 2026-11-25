@@ -8,6 +8,7 @@ export const PORTALS = [
   // Phase 2b (owner's decision, 2026-11-24): smaller sites, one per feature.
   'immosuchmaschine',
   'ohnemakler',
+  'vonovia',
 ] as const;
 
 export type Portal = (typeof PORTALS)[number];

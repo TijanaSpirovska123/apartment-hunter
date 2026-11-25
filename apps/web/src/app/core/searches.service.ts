@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht' | 'immosuchmaschine' | 'ohnemakler';
+export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht' | 'immosuchmaschine' | 'ohnemakler' | 'vonovia';
 export type CheckInterval = '4min' | 'hourly' | 'daily';
 
 export interface PortalOption {
@@ -49,6 +49,13 @@ export const PORTAL_OPTIONS: readonly PortalOption[] = [
     label: 'ohne-makler.net',
     host: 'ohne-makler.net',
     hint: 'Private landlords from all over Germany: one radius page around the nearest town it lists.',
+    account: false,
+  },
+  {
+    value: 'vonovia',
+    label: 'Vonovia',
+    host: 'vonovia.de',
+    hint: "Germany's biggest landlord: one radius page around the search's place (up to 50 km).",
     account: false,
   },
   {
