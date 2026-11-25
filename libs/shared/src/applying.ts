@@ -21,7 +21,9 @@ export function handSendReason(portal: string): string {
       ? 'ImmoScout24 blocks automated browsers, so you send this one yourself.'
       : portal === 'immosuchmaschine'
         ? 'immosuchmaschine.de only links to the flat on its own site, so you send this one yourself there.'
-        : `The app cannot send on ${portal} yet.`;
+        : portal === 'ohnemakler'
+          ? 'The app has no sender for ohne-makler.net, so you contact the landlord yourself there.'
+          : `The app cannot send on ${portal} yet.`;
   return `${why} Copy the message, send it on the portal, then press "Mark as sent".`;
 }
 

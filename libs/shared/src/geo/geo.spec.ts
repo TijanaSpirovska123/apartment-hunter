@@ -2,6 +2,7 @@ import {
   distanceKm,
   immoscout24Url,
   immosuchmaschineUrls,
+  ohneMaklerUrls,
   kleinanzeigenRadius,
   kleinanzeigenUrl,
   locateListing,
@@ -86,6 +87,16 @@ describe('source URLs (F1.7)', () => {
       ]),
     );
     expect(immosuchmaschineUrls({ ...leipzig, radiusKm: 5 })).toEqual(['https://www.immosuchmaschine.de/k/leipzig/wohnung-mieten']);
+  });
+
+  it('ohne-makler.net: the nearest of its towns, with a site radius covering the search circle (F2.10)', () => {
+    expect(ohneMaklerUrls({ ...leipzig, radiusKm: 10 })).toEqual([
+      'https://www.ohne-makler.net/immobilien/wohnung-mieten/sachsen/leipzig/?sort=date_desc&radius=10',
+    ]);
+    expect(ohneMaklerUrls({ ...leipzig, radiusKm: 30 })[0]).toMatch(/\/sachsen\/leipzig\/\?sort=date_desc&radius=50$/);
+    expect(ohneMaklerUrls({ ...freiburg, radiusKm: 20 })[0]).toMatch(/\/baden-wurttemberg\/freiburg[a-z-]*\/\?sort=date_desc&radius=25$/);
+    // Nowhere near one of its towns: nothing to read.
+    expect(ohneMaklerUrls({ name: 'Nordsee', lat: 54.5, lng: 7.0, radiusKm: 5 })).toEqual([]);
   });
 });
 

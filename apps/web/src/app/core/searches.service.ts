@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht' | 'immosuchmaschine';
+export type Portal = 'immoscout24' | 'immowelt' | 'immonet' | 'kleinanzeigen' | 'wggesucht' | 'immosuchmaschine' | 'ohnemakler';
 export type CheckInterval = '4min' | 'hourly' | 'daily';
 
 export interface PortalOption {
@@ -43,6 +43,13 @@ export const PORTAL_OPTIONS: readonly PortalOption[] = [
     hint: 'Collects flats from smaller sites (ohne-makler.net, wohnglück.de …), one page per district.',
     account: false,
     sendOn: "the flat's own site",
+  },
+  {
+    value: 'ohnemakler',
+    label: 'ohne-makler.net',
+    host: 'ohne-makler.net',
+    hint: 'Private landlords from all over Germany: one radius page around the nearest town it lists.',
+    account: false,
   },
   {
     value: 'immowelt',

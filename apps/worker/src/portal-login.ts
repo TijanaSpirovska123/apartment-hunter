@@ -19,6 +19,8 @@ export const PORTAL_START_URLS: Record<Portal, string> = {
   wggesucht: 'https://www.wg-gesucht.de/',
   // No login: the listings link to their source sites (F2.7).
   immosuchmaschine: 'https://www.immosuchmaschine.de/',
+  // No login needed to read; the landlord is contacted on the site by hand (F2.10).
+  ohnemakler: 'https://www.ohne-makler.net/',
 };
 
 export interface PortalLoginArgs {

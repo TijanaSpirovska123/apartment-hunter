@@ -34,6 +34,7 @@ const HOSTS: Record<Portal, string> = {
   kleinanzeigen: 'kleinanzeigen.de',
   wggesucht: 'wg-gesucht.de',
   immosuchmaschine: 'immosuchmaschine.de',
+  ohnemakler: 'ohne-makler.net',
 };
 
 /** Rejects a search URL that belongs to another site. */

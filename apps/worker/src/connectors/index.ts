@@ -4,6 +4,7 @@ import type { BrowserSearchOptions } from './browser.js';
 import { ImmoScout24Connector } from './immoscout24.js';
 import { ImmosuchmaschineConnector } from './immosuchmaschine.js';
 import { KleinanzeigenConnector } from './kleinanzeigen.js';
+import { OhneMaklerConnector } from './ohnemakler.js';
 import { WgGesuchtConnector } from './wggesucht.js';
 
 export function createConnector(portal: Portal, options: BrowserSearchOptions = {}): PortalConnector {
@@ -20,5 +21,7 @@ export function createConnector(portal: Portal, options: BrowserSearchOptions = 
       return new WgGesuchtConnector(options);
     case 'immosuchmaschine':
       return new ImmosuchmaschineConnector(options);
+    case 'ohnemakler':
+      return new OhneMaklerConnector(options);
   }
 }

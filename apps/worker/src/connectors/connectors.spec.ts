@@ -11,6 +11,7 @@ import { uniqueListings, type RawCard } from './browser.js';
 import { normalizeImmoScoutItem, parseMobileResponse, toMobileSearchUrl } from './immoscout24.js';
 import { normalizeImmosuchmaschine, parseZipCity } from './immosuchmaschine.js';
 import { normalizeKleinanzeigen } from './kleinanzeigen.js';
+import { normalizeOhneMakler, parseOhneMaklerPlace } from './ohnemakler.js';
 import { findEuro, findGermanDate, findM2, findRooms, findZip } from './text.js';
 import { normalizeWgGesucht } from './wggesucht.js';
 
@@ -356,5 +357,55 @@ describe('immosuchmaschine (F2.7)', () => {
   it('accepts only immosuchmaschine.de search URLs', () => {
     expect(() => assertPortalUrl('immosuchmaschine', 'https://www.immosuchmaschine.de/k/freiburg-im-breisgau/wohnung-mieten')).not.toThrow();
     expect(() => assertPortalUrl('immosuchmaschine', 'https://www.ohne-makler.net/')).toThrow();
+  });
+});
+
+describe('ohne-makler.net (F2.10)', () => {
+  const om = (patch: Partial<RawCard> = {}) =>
+    card({
+      href: 'https://www.ohne-makler.net/immobilie/306644/',
+      img: 'https://media.ohne-makler.net/rs:fill:488:288/q:90/abc?sig=x',
+      attrs: { 'data-om-id': '306644' },
+      fields: { title: '3 Raum Wohnung', place: '06114 Halle (Giebichenstein)', price: '705 €', rooms: '1', size: '30m²' },
+      ...patch,
+    });
+
+  it('reads a card (layout as of 2026-11-25): cold rent, private landlord', () => {
+    expect(normalizeOhneMakler(om())).toMatchObject({
+      portal: 'ohnemakler',
+      externalId: '306644',
+      url: 'https://www.ohne-makler.net/immobilie/306644/',
+      title: '3 Raum Wohnung',
+      address: '06114 Halle (Giebichenstein)',
+      zip: '06114',
+      city: 'Halle',
+      rooms: 1,
+      m2: 30,
+      coldRentEur: 705,
+      landlordType: 'private',
+      imageUrls: ['https://media.ohne-makler.net/rs:fill:488:288/q:90/abc?sig=x'],
+    });
+  });
+
+  it('keeps letter ids, thousands separators and half rooms', () => {
+    expect(
+      normalizeOhneMakler(om({ attrs: { 'data-om-id': 'n3ak4t' }, fields: { price: '1.250 €', rooms: '2,5', size: '74,5m²' } })),
+    ).toMatchObject({ externalId: 'n3ak4t', url: 'https://www.ohne-makler.net/immobilie/n3ak4t/', coldRentEur: 1250, rooms: 2.5, m2: 74.5, title: 'ohne-makler.net' });
+  });
+
+  it('skips cards without a usable id', () => {
+    expect(normalizeOhneMakler(om({ attrs: {} }))).toBeNull();
+    expect(normalizeOhneMakler(om({ attrs: { 'data-om-id': '../x' } }))).toBeNull();
+  });
+
+  it('reads the place without a district or postcode', () => {
+    expect(parseOhneMaklerPlace('04109 Leipzig')).toEqual({ address: '04109 Leipzig', zip: '04109', city: 'Leipzig' });
+    expect(parseOhneMaklerPlace('Leipzig')).toEqual({ address: 'Leipzig', zip: null, city: 'Leipzig' });
+    expect(parseOhneMaklerPlace(null)).toEqual({ address: null, zip: null, city: null });
+  });
+
+  it('accepts only ohne-makler.net search URLs', () => {
+    expect(() => assertPortalUrl('ohnemakler', 'https://www.ohne-makler.net/immobilien/wohnung-mieten/sachsen/leipzig/?sort=date_desc&radius=10')).not.toThrow();
+    expect(() => assertPortalUrl('ohnemakler', 'https://www.immosuchmaschine.de/')).toThrow();
   });
 });

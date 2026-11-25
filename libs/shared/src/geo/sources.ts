@@ -26,6 +26,7 @@ export const MAX_SOURCE_URLS = { wggesucht: 5, immosuchmaschine: 8 } as const;
 const dataUrl = (file: string) => new URL(`../../data/${file}`, import.meta.url);
 let wgCache: { name: string; id: number; lat: number; lng: number }[] | null = null;
 let ismCache: Record<string, string[]> | null = null;
+let omCache: { path: string; lat: number; lng: number }[] | null = null;
 
 function wgCities() {
   wgCache ??= (
@@ -38,6 +39,13 @@ function ismDistricts() {
   ismCache ??= (JSON.parse(readFileSync(dataUrl('ism-districts.json'), 'utf8')) as { districts: Record<string, string[]> })
     .districts;
   return ismCache;
+}
+
+function omTowns() {
+  omCache ??= (JSON.parse(readFileSync(dataUrl('om-towns.json'), 'utf8')) as { towns: [string, number, number][] }).towns.map(
+    ([path, lat, lng]) => ({ path, lat, lng }),
+  );
+  return omCache;
 }
 
 /** ImmoScout24 radius search (read through its mobile API by the connector). */
@@ -80,16 +88,39 @@ export function immosuchmaschineUrls(area: SearchArea): string[] {
     .map((s) => `https://www.immosuchmaschine.de/k/${s}/wohnung-mieten`);
 }
 
+/** ohne-makler.net only knows these radii around a town. */
+export const OHNEMAKLER_RADII_KM = [10, 25, 50, 100] as const;
+
+/**
+ * ohne-makler.net has a page per town (`/immobilien/wohnung-mieten/<state>/<town>/`) with a radius and a "newest
+ * first" sort. One URL: the nearest of its towns inside the search's radius, with the smallest radius of the site
+ * that still covers the whole search circle (search radius + distance to that town; at most 100 km). Flats
+ * outside the search's own radius are dropped by the area filter.
+ */
+export function ohneMaklerUrls(area: SearchArea): string[] {
+  const nearest = omTowns()
+    .map((t) => ({ ...t, km: distanceKm(area, t) }))
+    .filter((t) => t.km <= area.radiusKm)
+    .sort((a, b) => a.km - b.km)[0];
+  if (!nearest) return [];
+  // A town centre within 3 km is the same spot (the place's centre is a postcode centre, not the town's).
+  const needed = area.radiusKm + (nearest.km > 3 ? nearest.km : 0);
+  const radius = OHNEMAKLER_RADII_KM.find((r) => r >= needed) ?? OHNEMAKLER_RADII_KM.at(-1)!;
+  return [`https://www.ohne-makler.net/immobilien/wohnung-mieten/${nearest.path}/?sort=date_desc&radius=${radius}`];
+}
+
 /** Every URL that can be built without asking a portal, per portal. Kleinanzeigen needs its lookup first. */
 export function sourceUrls(area: SearchArea): {
   immoscout24: string[];
   wggesucht: string[];
   immosuchmaschine: string[];
+  ohnemakler: string[];
 } {
   return {
     immoscout24: [immoscout24Url(area)],
     wggesucht: wgGesuchtUrls(area),
     immosuchmaschine: immosuchmaschineUrls(area),
+    ohnemakler: ohneMaklerUrls(area),
   };
 }
 
