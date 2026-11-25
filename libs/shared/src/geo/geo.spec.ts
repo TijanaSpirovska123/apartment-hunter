@@ -10,6 +10,7 @@ import {
   placesWithin,
   searchPlaces,
   townCentre,
+  townsWithin,
   wgGesuchtUrls,
   zipCentre,
   type SearchArea,
@@ -122,5 +123,16 @@ describe('searchSources (F1.7)', () => {
       sources: [{ ...extra, origin: 'extra' }],
       lookups: [],
     });
+  });
+});
+
+describe('townsWithin (F1.7)', () => {
+  it('lists each town once, nearest first, with its postcodes', () => {
+    const towns = townsWithin(freiburg, 15);
+    expect(towns[0]).toMatchObject({ name: 'Freiburg im Breisgau', km: 0 });
+    expect(towns[0]?.zips).toContain('79098');
+    expect(towns.filter((t) => t.name === 'Freiburg im Breisgau')).toHaveLength(1);
+    expect(towns.find((t) => t.name === 'Denzlingen')?.km).toBeGreaterThan(5);
+    expect(townsWithin(freiburg, 50, 10)).toHaveLength(10);
   });
 });

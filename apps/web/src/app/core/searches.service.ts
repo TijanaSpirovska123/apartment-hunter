@@ -71,6 +71,13 @@ export interface Place {
   label: string;
 }
 
+/** A town inside a search's radius, for the "only these towns / postcodes" lists. */
+export interface NearbyTown {
+  name: string;
+  zips: string[];
+  km: number;
+}
+
 /** What a search stores of its place. */
 export interface SearchPlace {
   zip: string;
@@ -152,6 +159,15 @@ export class SearchesService {
   /** F1.7: towns and postcodes for the place field. */
   places(query: string): Promise<Place[]> {
     return firstValueFrom(this.http.get<Place[]>('/api/places', { params: { q: query } }));
+  }
+
+  /** Towns (with their postcodes) inside the radius, nearest first. */
+  nearbyTowns(place: SearchPlace, radiusKm: number): Promise<NearbyTown[]> {
+    return firstValueFrom(
+      this.http.get<NearbyTown[]>('/api/places/nearby', {
+        params: { lat: place.lat, lng: place.lng, radiusKm },
+      }),
+    );
   }
 
   previewSources(portals: Portal[], place: SearchPlace, radiusKm: number): Promise<SourcesPreview> {

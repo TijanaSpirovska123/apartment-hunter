@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import type { Place, Search } from '../../core/searches.service';
-import { parseTowns, parseZips, SearchEditPage, shortUrl } from './search-edit';
+import { SearchEditPage, shortUrl } from './search-edit';
 
 const freiburg = { zip: '79098', name: 'Freiburg im Breisgau', lat: 47.9942, lng: 7.847 };
 const leipzig: Place = { zip: '04109', name: 'Leipzig', district: 'Kreisfreie Stadt Leipzig', lat: 51.342, lng: 12.3747, label: '04109 Leipzig' };
@@ -34,15 +34,6 @@ const stored: Search = {
 };
 
 describe('form helpers', () => {
-  it('parses postcodes separated by commas, spaces and semicolons', () => {
-    expect(parseZips('79098, 79100 79102;79104\n')).toEqual(['79098', '79100', '79102', '79104']);
-  });
-
-  it('parses towns separated by commas, semicolons or lines, without repeats', () => {
-    expect(parseTowns('Leipzig, Markkleeberg;\nTaucha, Leipzig')).toEqual(['Leipzig', 'Markkleeberg', 'Taucha']);
-    expect(parseTowns('  ')).toEqual([]);
-  });
-
   it('shortens URLs for the list of pages read', () => {
     expect(shortUrl('https://www.wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html')).toBe('wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html');
   });
@@ -73,7 +64,7 @@ describe('SearchEditPage', () => {
 
   it('creates a search around a place picked from the suggestions (F1.7)', async () => {
     const { page } = await setup(null);
-    page['form'].patchValue({ name: 'Leipzig', maxRentEur: 900, areaPlaces: 'Leipzig, Markkleeberg', radiusKm: 10 });
+    page['form'].patchValue({ name: 'Leipzig', maxRentEur: 900, areaPlaces: ['Leipzig', 'Markkleeberg'], radiusKm: 10 });
     page['placeQuery'].setValue('leip');
     await settle(250);
     http.expectOne((r) => r.url === '/api/places' && r.params.get('q') === 'leip').flush([leipzig]);
@@ -131,8 +122,8 @@ describe('SearchEditPage', () => {
     const { fixture, page, el } = await setup('s1');
     http.expectOne('/api/searches/s1').flush(stored);
     await settle();
-    expect(page['form'].controls.areaZips.value).toBe('79211, 79999');
-    expect(page['form'].controls.areaPlaces.value).toBe('Denzlingen');
+    expect(page['form'].controls.areaZips.value).toEqual(['79211', '79999']);
+    expect(page['form'].controls.areaPlaces.value).toEqual(['Denzlingen']);
     expect(page['placeQuery'].value).toBe('79098 Freiburg im Breisgau');
 
     const preview = http.expectOne('/api/searches/preview-sources');
@@ -163,5 +154,35 @@ describe('SearchEditPage', () => {
     fixture.detectChanges();
     expect(el.querySelector('.warn')?.textContent).toContain('WG-Gesucht has no page within 20 km of Freiburg im Breisgau');
     expect(el.textContent).toContain('is looked up on Kleinanzeigen at the first check');
+  });
+
+  it('offers the towns and postcodes inside the radius; choosing towns narrows the postcodes', async () => {
+    const { page } = await setup('s1');
+    http.expectOne('/api/searches/s1').flush({ ...stored, areaPlaces: [], areaZips: [] });
+    await settle();
+    const nearby = http.expectOne((r) => r.url === '/api/places/nearby');
+    expect(nearby.request.params.get('radiusKm')).toBe('20');
+    nearby.flush([
+      { name: 'Freiburg im Breisgau', zips: ['79098', '79100'], km: 0 },
+      { name: 'Denzlingen', zips: ['79211'], km: 9 },
+    ]);
+    await settle();
+    expect(page['townOptions']().map((t) => t.name)).toEqual(['Freiburg im Breisgau', 'Denzlingen']);
+    expect(page['zipOptions']().map((z) => z.zip)).toEqual(['79098', '79100', '79211']);
+
+    page['form'].controls.areaZips.setValue(['79098', '79211']);
+    page['form'].controls.areaPlaces.setValue(['Denzlingen']);
+    expect(page['zipOptions']().map((z) => z.zip)).toEqual(['79211']);
+    expect(page['form'].controls.areaZips.value).toEqual(['79211']); // Freiburg's postcode went with the town
+  });
+
+  it('keeps towns and postcodes chosen earlier listed even when they are outside the radius', async () => {
+    const { page } = await setup('s1');
+    http.expectOne('/api/searches/s1').flush(stored); // Denzlingen, 79211, 79999
+    await settle();
+    http.expectOne((r) => r.url === '/api/places/nearby').flush([]);
+    await settle();
+    expect(page['townOptions']()).toEqual([{ name: 'Denzlingen', km: null }]);
+    expect(page['zipOptions']().map((z) => z.zip)).toEqual(['79211', '79999']);
   });
 });

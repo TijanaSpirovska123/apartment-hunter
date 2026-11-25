@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, signal, type OnInit } from '@angular/core';
+import { Component, computed, DestroyRef, inject, signal, type OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, merge } from 'rxjs';
 import {
@@ -29,6 +29,7 @@ import {
   SearchesService,
   SEARCH_RADII_KM,
   type CheckInterval,
+  type NearbyTown,
   type Place,
   type Portal,
   type Search,
@@ -36,17 +37,6 @@ import {
   type SearchPlace,
   type SourcesPreview,
 } from '../../core/searches.service';
-
-const ZIP = /^\d{5}$/;
-/** "79098, 79100 79102" → ['79098', '79100', '79102'] */
-export function parseZips(text: string): string[] {
-  return text.split(/[\s,;]+/).filter(Boolean);
-}
-
-/** "Leipzig, Markkleeberg; Taucha" → ['Leipzig', 'Markkleeberg', 'Taucha'] */
-export function parseTowns(text: string): string[] {
-  return [...new Set(text.split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean))];
-}
 
 /** "wg-gesucht.de/wohnungen-in-Leipzig.77.2.1.0.html" */
 export function shortUrl(url: string): string {
@@ -57,11 +47,6 @@ export function shortUrl(url: string): string {
     return url;
   }
 }
-
-const zipsValidator: ValidatorFn = (c) => {
-  const bad = parseZips(c.value ?? '').filter((z) => !ZIP.test(z));
-  return bad.length ? { zips: bad.join(', ') } : null;
-};
 
 /** Each "from" must not be above its "to". */
 const rangesValidator: ValidatorFn = (group: AbstractControl): ValidationErrors | null => {
@@ -126,8 +111,9 @@ export class SearchEditPage implements OnInit {
       /** F1.7: picked from the place suggestions; required, the portals are searched around it. */
       place: this.fb.control<SearchPlace | null>(null, [Validators.required]),
       radiusKm: this.fb.control<number>(20),
-      areaPlaces: ['', [Validators.maxLength(2000)]],
-      areaZips: ['', [zipsValidator]],
+      /** Optional, picked from the towns and postcodes inside the radius. */
+      areaPlaces: this.fb.control<string[]>([]),
+      areaZips: this.fb.control<string[]>([]),
       description: ['', [Validators.maxLength(4000)]],
       portals: this.fb.control<Portal[]>([], [Validators.required]),
       checkInterval: this.fb.control<CheckInterval>('4min'),
@@ -143,6 +129,26 @@ export class SearchEditPage implements OnInit {
   /** F1.7: the pages the search would read, for the portal list. */
   protected readonly preview = signal<SourcesPreview | null>(null);
   protected readonly placeLabel = (p: string | Place | null): string => (typeof p === 'string' ? p : p ? p.label : '');
+  /** Towns inside the radius, nearest first (empty until a place is picked). */
+  protected readonly nearby = signal<NearbyTown[]>([]);
+  private readonly chosenTowns = signal<string[]>([]);
+  private readonly chosenZips = signal<string[]>([]);
+
+  /** Towns to choose from; a town chosen earlier but now outside the radius stays listed so it can be removed. */
+  protected readonly townOptions = computed(() => {
+    const list = this.nearby().map((t) => ({ name: t.name, km: t.km as number | null }));
+    const missing = this.chosenTowns().filter((n) => !list.some((t) => t.name === n));
+    return [...list, ...missing.map((name) => ({ name, km: null }))];
+  });
+
+  /** Postcodes to choose from: those of the chosen towns, or of every town inside the radius. */
+  protected readonly zipOptions = computed(() => {
+    const towns = this.chosenTowns();
+    const from = towns.length ? this.nearby().filter((t) => towns.includes(t.name)) : this.nearby();
+    const list = from.flatMap((t) => t.zips.map((zip) => ({ zip, town: t.name as string | null })));
+    const missing = this.chosenZips().filter((z) => !list.some((o) => o.zip === z));
+    return [...list, ...missing.map((zip) => ({ zip, town: null }))].sort((x, y) => x.zip.localeCompare(y.zip));
+  });
 
   async ngOnInit(): Promise<void> {
     this.placeQuery.valueChanges
@@ -157,6 +163,21 @@ export class SearchEditPage implements OnInit {
     merge(this.form.controls.place.valueChanges, this.form.controls.radiusKm.valueChanges, this.form.controls.portals.valueChanges)
       .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => void this.refreshPreview());
+    merge(this.form.controls.place.valueChanges, this.form.controls.radiusKm.valueChanges)
+      .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => void this.refreshNearby());
+    this.form.controls.areaPlaces.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((towns) => {
+      this.chosenTowns.set(towns);
+      // Postcodes of towns no longer chosen go too.
+      if (towns.length === 0) return;
+      const allowed = new Set(this.nearby().filter((t) => towns.includes(t.name)).flatMap((t) => t.zips));
+      const zips = this.form.controls.areaZips.value;
+      const kept = zips.filter((z) => allowed.has(z));
+      if (kept.length !== zips.length) this.form.controls.areaZips.setValue(kept);
+    });
+    this.form.controls.areaZips.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((zips) => this.chosenZips.set(zips));
 
     const id = this.route.snapshot.paramMap.get('id');
     if (!id) return;
@@ -203,6 +224,16 @@ export class SearchEditPage implements OnInit {
 
   protected readonly shortUrl = shortUrl;
 
+  private async refreshNearby(): Promise<void> {
+    const { place, radiusKm } = this.form.getRawValue();
+    if (!place) return this.nearby.set([]);
+    try {
+      this.nearby.set(await this.api.nearbyTowns(place, radiusKm));
+    } catch {
+      this.nearby.set([]);
+    }
+  }
+
   private async refreshPreview(): Promise<void> {
     const { place, radiusKm, portals } = this.form.getRawValue();
     if (!place) return this.preview.set(null);
@@ -248,8 +279,8 @@ export class SearchEditPage implements OnInit {
       maxM2: v.maxM2 ?? null,
       minRentEur: v.minRentEur ?? null,
       maxRentEur: v.maxRentEur ?? null,
-      areaPlaces: parseTowns(v.areaPlaces),
-      areaZips: [...new Set(parseZips(v.areaZips))].sort(),
+      areaPlaces: v.areaPlaces,
+      areaZips: [...new Set(v.areaZips)].sort(),
       description: v.description.trim() || null,
       portals: v.portals,
       place: v.place,
@@ -273,8 +304,8 @@ export class SearchEditPage implements OnInit {
         maxRentEur: search.maxRentEur,
         place: search.place,
         radiusKm: search.radiusKm ?? 20,
-        areaPlaces: search.areaPlaces.join(', '),
-        areaZips: search.areaZips.join(', '),
+        areaPlaces: search.areaPlaces,
+        areaZips: search.areaZips,
         description: search.description ?? '',
         portals: search.portals,
         checkInterval: search.checkInterval,
@@ -284,7 +315,10 @@ export class SearchEditPage implements OnInit {
       { emitEvent: false },
     );
     this.placeQuery.setValue(search.place ? `${search.place.zip} ${search.place.name}` : '', { emitEvent: false });
+    this.chosenTowns.set(search.areaPlaces);
+    this.chosenZips.set(search.areaZips);
     void this.refreshPreview();
+    void this.refreshNearby();
   }
 
   private toast(message: string): void {

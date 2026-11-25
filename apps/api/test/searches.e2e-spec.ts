@@ -196,5 +196,13 @@ describe('searches (e2e)', () => {
       expect(body[0]).toMatchObject({ zip: '04109', name: 'Leipzig', label: '04109 Leipzig' });
       await http().get('/api/places?q=04109').expect(401);
     });
+
+    it('lists the towns and postcodes inside a radius, nearest first', async () => {
+      const { body } = await http().get('/api/places/nearby?lat=51.342&lng=12.3747&radiusKm=10').set('Cookie', cookie).expect(200);
+      expect(body[0]).toMatchObject({ name: 'Leipzig', km: 0 });
+      expect(body[0].zips).toContain('04109');
+      expect(body.some((t: { name: string }) => t.name === 'Markkleeberg')).toBe(true);
+      await http().get('/api/places/nearby?lat=40&lng=12&radiusKm=10').set('Cookie', cookie).expect(400);
+    });
   });
 });

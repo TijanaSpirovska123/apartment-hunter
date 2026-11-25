@@ -158,3 +158,25 @@ export function locateListing(l: {
   const zip = l.address?.match(/\b\d{5}\b/)?.[0];
   return zip ? zipCentre(zip) : null;
 }
+
+/** A town near a search's place, for the "only these towns" list. */
+export interface NearbyTown {
+  name: string;
+  zips: string[];
+  /** Distance of its nearest postcode area, rounded to whole km. */
+  km: number;
+}
+
+/** F1.7: the towns with a postcode area inside the radius, nearest first, at most `limit`. */
+export function townsWithin(centre: LatLng, radiusKm: number, limit = 150): NearbyTown[] {
+  const towns = new Map<string, NearbyTown>();
+  for (const p of placesWithin(centre, radiusKm)) {
+    const town = towns.get(p.name);
+    if (town) {
+      if (!town.zips.includes(p.zip)) town.zips.push(p.zip);
+    } else {
+      towns.set(p.name, { name: p.name, zips: [p.zip], km: Math.round(p.km) });
+    }
+  }
+  return [...towns.values()].slice(0, limit).map((t) => ({ ...t, zips: t.zips.sort() }));
+}

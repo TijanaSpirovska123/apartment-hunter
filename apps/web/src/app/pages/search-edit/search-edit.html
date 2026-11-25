@@ -106,17 +106,43 @@
 
       <mat-form-field appearance="outline" class="wide">
         <mat-label>Only these towns (optional)</mat-label>
-        <textarea matInput rows="1" formControlName="areaPlaces" placeholder="Leipzig, Markkleeberg"></textarea>
-        <mat-hint>Leave empty for the whole radius. Checked by town name when a flat has no postcode.</mat-hint>
+        <mat-select formControlName="areaPlaces" multiple>
+          @for (t of townOptions(); track t.name) {
+            <mat-option [value]="t.name">
+              {{ t.name }}
+              @if (t.km !== null) {
+                <span class="muted district">{{ t.km }} km</span>
+              } @else {
+                <span class="muted district">outside the radius</span>
+              }
+            </mat-option>
+          }
+        </mat-select>
+        <mat-hint>
+          @if (!form.controls.place.value) {
+            Pick a place first.
+          } @else {
+            Nothing chosen: the whole radius ({{ nearby().length }} towns).
+          }
+        </mat-hint>
       </mat-form-field>
       <mat-form-field appearance="outline" class="wide">
         <mat-label>Only these postcodes (optional)</mat-label>
-        <textarea matInput rows="1" formControlName="areaZips" placeholder="04109, 04229, …"></textarea>
-        @if (form.controls.areaZips.hasError('zips')) {
-          <mat-error>Not a 5-digit postcode: {{ form.controls.areaZips.getError('zips') }}</mat-error>
-        } @else {
-          <mat-hint>Leave empty for the whole radius.</mat-hint>
-        }
+        <mat-select formControlName="areaZips" multiple>
+          @for (z of zipOptions(); track z.zip) {
+            <mat-option [value]="z.zip">
+              {{ z.zip }}
+              <span class="muted district">{{ z.town ?? 'outside the radius' }}</span>
+            </mat-option>
+          }
+        </mat-select>
+        <mat-hint>
+          @if (form.controls.areaPlaces.value.length) {
+            Postcodes of the chosen towns. Nothing chosen: all of them.
+          } @else {
+            Nothing chosen: every postcode in the radius.
+          }
+        </mat-hint>
       </mat-form-field>
     </mat-card-content>
   </mat-card>
