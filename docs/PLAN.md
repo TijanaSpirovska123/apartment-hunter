@@ -325,6 +325,7 @@ Expect few extra flats: the big three (ImmoScout24, Kleinanzeigen, WG-Gesucht) c
 ### Phase 5 — Production (VPS)
 
 - [ ] **F5.1 Deploy and VPS check.** `docker-compose.prod.yml` with Caddy and the five containers, healthchecks, restart policies, `.env.example`; rerun the F0.4 connector test from the VPS for 24 h before enabling auto-apply.
+  **Built 2026-11-26** (owner: "deploy on every push to main, no nginx restart"): runs in `/opt/apartment-hunter` as its own compose project next to the server's other project (which owns 80/443), so Caddy serves https://204.168.179.195:8443 with its own certificate (no domain). GitHub Actions → `deploy/deploy.sh` over SSH with a key restricted to that script. Local data (searches, profile, matches, logins) copied over. See `docs/DEPLOY.md`. Open: owner checks section C of `docs/TESTING.md`, incl. 24 h of crawls from the VPS.
 - [ ] **F5.2 Backups** (nightly `pg_dump` + documents, 14 days, off-server) and a tested restore script.
 - [ ] **F5.3 Health page** + 30-minute silence alert.
 - [ ] **F5.4 Delete my data** button.

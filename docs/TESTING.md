@@ -108,7 +108,8 @@ For one flat each on ImmoScout24, Kleinanzeigen, WG-Gesucht, immosuchmaschine.de
 
 Done together with Claude once Phase 5 starts; listed here so nothing is forgotten.
 
-- [ ] The app opens on its HTTPS address; sign-in works; plain http redirects to https.
+- [ ] https://204.168.179.195:8443 opens (accept the certificate warning once); sign-in works with your usual e-mail and password.
+- [ ] Push a small change to `main`: GitHub → Actions shows "Deploy" green and the change is live a few minutes later.
 - [ ] Crawls run from the VPS for 24 h without blocks on any portal (the F0.4 connector test from the VPS).
 - [ ] Your searches, matches, profile, documents and saved logins came over (or were set up again).
 - [ ] Uploading and downloading a PDF works on the VPS.
