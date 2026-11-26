@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.angular
+**/coverage
+libs/db/src/generated
+.git
+.github
+.env
+.env.*
+uploads
+sessions
+*.pdf
+.spike
+*.log

@@ -9,5 +9,6 @@ export function configureApp(app: INestApplication): void {
   (app as NestExpressApplication).useBodyParser('json', { limit: '2mb' });
   app.use(cookieParser());
   // Behind the Angular dev proxy (and Caddy later) the client IP for rate limiting comes from X-Forwarded-For.
-  app.getHttpAdapter().getInstance().set('trust proxy', 'loopback');
+  // On the VPS Caddy is another container, so production sets TRUST_PROXY=uniquelocal (docker-compose.prod.yml).
+  app.getHttpAdapter().getInstance().set('trust proxy', process.env.TRUST_PROXY ?? 'loopback');
 }

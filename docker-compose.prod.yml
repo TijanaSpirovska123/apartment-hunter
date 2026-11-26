@@ -1,0 +1,90 @@
+# F5.1 production stack. Runs on the VPS in /opt/apartment-hunter (deploy/deploy.sh):
+#   docker compose -f docker-compose.prod.yml up -d --build
+# Secrets come from /opt/apartment-hunter/.env on the server (never committed): see deploy/.env.example.
+name: apartment-hunter
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://apartment:${POSTGRES_PASSWORD:?}@postgres:5432/apartment_hunter
+  APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  TRUST_PROXY: uniquelocal
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ah_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: apartment
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: apartment_hunter
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U apartment -d apartment_hunter']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Applies new Prisma migrations, then exits. api and worker start only after it succeeded.
+  migrate:
+    build: { context: ., target: app }
+    image: apartment-hunter-app
+    command: ['pnpm', '--filter', '@apartment-hunter/db', 'migrate:deploy']
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: 'no'
+
+  api:
+    image: apartment-hunter-app
+    container_name: ah_api
+    restart: unless-stopped
+    command: ['node', 'apps/api/dist/main.js']
+    environment: *app-env
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    image: apartment-hunter-app
+    container_name: ah_worker
+    restart: unless-stopped
+    command: ['node', 'apps/worker/dist/main.js']
+    environment: *app-env
+    volumes:
+      - uploads:/data/uploads
+    init: true
+    shm_size: 1gb
+    stop_grace_period: 40s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build: { context: ., target: web }
+    image: apartment-hunter-web
+    container_name: ah_web
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?}
+    ports:
+      - '8443:8443'
+      - '8080:8080'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

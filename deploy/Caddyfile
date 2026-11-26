@@ -1,0 +1,34 @@
+# F5.1: the app's own entry point on the VPS, next to (not through) the server's other project,
+# which owns ports 80/443. HTTPS on :8443 with Caddy's own certificate (the server has no domain,
+# so a public certificate is not possible; the browser asks once to trust it). :8080 redirects to it.
+{
+	default_sni {$PUBLIC_HOST}
+	auto_https disable_redirects
+}
+
+https://{$PUBLIC_HOST}:8443 {
+	tls internal
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+http://{$PUBLIC_HOST}:8080 {
+	redir https://{$PUBLIC_HOST}:8443{uri} permanent
+}
