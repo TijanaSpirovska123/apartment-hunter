@@ -17,8 +17,12 @@ const REAL_ACCOUNTS = { NOT: { passwordHash: { startsWith: '!' } } };
 export class AuthService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Sign-up is open only until the owner account exists. */
+  /**
+   * Anyone may create an account (owner's decision, 2026-11-27: several users). SIGN_UP=closed on the server
+   * closes it again once the first account exists.
+   */
   async signUpOpen(): Promise<boolean> {
+    if (process.env.SIGN_UP !== 'closed') return true;
     return (await this.prisma.db.user.count({ where: REAL_ACCOUNTS })) === 0;
   }
 
@@ -26,7 +30,9 @@ export class AuthService {
     const passwordHash = await hashPassword(password);
     const user = await this.prisma.db.$transaction(
       async (tx) => {
-        if ((await tx.user.count({ where: REAL_ACCOUNTS })) > 0) throw new ForbiddenException('Sign-up is closed');
+        if (process.env.SIGN_UP === 'closed' && (await tx.user.count({ where: REAL_ACCOUNTS })) > 0) {
+          throw new ForbiddenException('Sign-up is closed');
+        }
         if (await tx.user.findUnique({ where: { email } })) throw new ConflictException('E-mail already in use');
         return tx.user.create({ data: { email, passwordHash }, select: { id: true, email: true } });
       },

@@ -3,9 +3,9 @@
     <mat-progress-bar mode="indeterminate" />
   }
   <mat-card-header>
-    <mat-card-title>{{ signUpMode() ? 'Create the owner account' : 'Sign in' }}</mat-card-title>
+    <mat-card-title>{{ signUpMode() ? 'Create an account' : 'Sign in' }}</mat-card-title>
     @if (signUpMode()) {
-      <mat-card-subtitle>One account only. Sign-up closes once it exists.</mat-card-subtitle>
+      <mat-card-subtitle>Your searches, profile and documents are only visible to you.</mat-card-subtitle>
     }
   </mat-card-header>
 
@@ -41,7 +41,12 @@
       }
     </mat-card-content>
 
-    <mat-card-actions align="end">
+    <mat-card-actions class="actions">
+      @if (signUpAllowed()) {
+        <button mat-button type="button" class="switch" (click)="setMode(!signUpMode())" [disabled]="busy()">
+          {{ signUpMode() ? 'I already have an account' : 'Create an account' }}
+        </button>
+      }
       <button mat-flat-button type="submit" [disabled]="form.invalid || busy()">
         {{ signUpMode() ? 'Create account' : 'Sign in' }}
       </button>

@@ -7,6 +7,7 @@ x-app-env: &app-env
   DATABASE_URL: postgresql://apartment:${POSTGRES_PASSWORD:?}@postgres:5432/apartment_hunter
   APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  SIGN_UP: ${SIGN_UP:-open}
   TRUST_PROXY: uniquelocal
 
 services:

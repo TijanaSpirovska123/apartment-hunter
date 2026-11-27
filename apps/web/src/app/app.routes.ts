@@ -9,6 +9,13 @@ export const routes: Routes = [
     title: 'Sign in · Apartment Hunter',
   },
   {
+    // A link to share with someone who should create an account: the same page, opened on "Create an account".
+    path: 'sign-up',
+    canActivate: [signedOutGuard],
+    loadComponent: () => import('./pages/login/login').then((m) => m.Login),
+    title: 'Create an account · Apartment Hunter',
+  },
+  {
     path: '',
     canActivate: [signedInGuard],
     loadComponent: () => import('./pages/home/home').then((m) => m.Home),

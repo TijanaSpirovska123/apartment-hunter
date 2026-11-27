@@ -26,7 +26,9 @@ export class Login implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
-  /** True until the owner account exists: the page then creates it instead of signing in. */
+  /** Whether the server lets new accounts be created (it does unless SIGN_UP=closed). */
+  protected readonly signUpAllowed = signal(false);
+  /** Showing "Create an account" instead of "Sign in". */
   protected readonly signUpMode = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -38,12 +40,20 @@ export class Login implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try {
-      const open = await this.auth.signUpOpen();
-      this.signUpMode.set(open);
-      if (open) this.form.controls.password.addValidators(Validators.minLength(12));
+      this.signUpAllowed.set(await this.auth.signUpOpen());
+      if (this.router.url.includes('sign-up') && this.signUpAllowed()) this.setMode(true);
     } catch {
       this.error.set('The server is not reachable. Is `pnpm dev` running?');
     }
+  }
+
+  /** Switches between signing in and creating an account; the 12-character rule only applies to new passwords. */
+  protected setMode(signUp: boolean): void {
+    this.signUpMode.set(signUp);
+    this.error.set(null);
+    const password = this.form.controls.password;
+    password.setValidators(signUp ? [Validators.required, Validators.minLength(12)] : [Validators.required]);
+    password.updateValueAndValidity();
   }
 
   async submit(): Promise<void> {
@@ -68,7 +78,9 @@ function messageFor(error: unknown): string {
     case 401:
       return 'Wrong e-mail or password.';
     case 403:
-      return 'Sign-up is closed. Sign in with the owner account.';
+      return 'New accounts cannot be created at the moment. Sign in with an existing account.';
+    case 409:
+      return 'An account with this e-mail already exists. Sign in instead.';
     case 429:
       return 'Too many attempts. Wait 15 minutes and try again.';
     case 0:

@@ -35,9 +35,37 @@ describe('Login', () => {
     }
   }
 
-  it('offers to create the owner account while sign-up is open', async () => {
-    const { el } = await render(true);
-    expect(el.querySelector('mat-card-title')?.textContent).toContain('Create the owner account');
+  it('starts on Sign in and switches to Create an account while sign-up is open', async () => {
+    const { el, fixture } = await render(true);
+    expect(el.querySelector('mat-card-title')?.textContent).toContain('Sign in');
+    el.querySelector<HTMLButtonElement>('button.switch')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('mat-card-title')?.textContent).toContain('Create an account');
+    expect(el.querySelector('button.switch')?.textContent).toContain('I already have an account');
+  });
+
+  it('creates an account with a password of at least 12 characters', async () => {
+    const { el, page, fixture } = await render(true);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    el.querySelector<HTMLButtonElement>('button.switch')!.click();
+    fixture.detectChanges();
+
+    fill(el, 'friend@example.com', 'too short');
+    fixture.detectChanges();
+    expect(el.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true);
+
+    fill(el, 'friend@example.com', 'a long enough password');
+    const done = page.submit();
+    const req = http.expectOne('/api/auth/sign-up');
+    expect(req.request.body).toEqual({ email: 'friend@example.com', password: 'a long enough password' });
+    req.flush({ id: 'u2', email: 'friend@example.com' });
+    await done;
+    expect(navigate).toHaveBeenCalledWith('/');
+  });
+
+  it('hides Create an account when the server closed sign-up', async () => {
+    const { el } = await render(false);
+    expect(el.querySelector('button.switch')).toBeNull();
   });
 
   it('signs in and goes to the start page', async () => {

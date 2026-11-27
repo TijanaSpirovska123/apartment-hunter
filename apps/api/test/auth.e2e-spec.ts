@@ -47,7 +47,7 @@ describe('auth (e2e)', () => {
     await http().post('/api/auth/sign-up').send({ email: 'not-an-email', password: owner.password }).expect(400);
   });
 
-  it('signs up the owner, then closes sign-up', async () => {
+  it('signs up the first user; sign-up stays open for more', async () => {
     const res = await http().post('/api/auth/sign-up').send(owner).expect(201);
     expect(res.body).toEqual({ id: expect.any(String), email: 'owner@example.com' });
 
@@ -56,8 +56,27 @@ describe('auth (e2e)', () => {
     expect(cookie).toMatch(/Secure/i);
     expect(cookie).toMatch(/SameSite=Lax/i);
 
-    await http().get('/api/auth/status').expect(200, { signUpOpen: false });
-    await http().post('/api/auth/sign-up').send({ ...owner, email: 'second@example.com' }).expect(403);
+    await http().get('/api/auth/status').expect(200, { signUpOpen: true });
+  });
+
+  it('signs up a second user with their own session and data; the same e-mail twice is refused', async () => {
+    await http().post('/api/auth/sign-up').send(owner).expect(409);
+    const second = { email: 'second@example.com', password: 'another long password' };
+    const res = await http().post('/api/auth/sign-up').send(second).expect(201);
+    const cookie = sessionCookie(res).split(';')[0];
+    await http().get('/api/auth/me').set('Cookie', cookie).expect(200, { id: res.body.id, email: second.email });
+    const searches = await http().get('/api/searches').set('Cookie', cookie).expect(200);
+    expect(searches.body).toEqual([]);
+  });
+
+  it('SIGN_UP=closed closes sign-up once an account exists', async () => {
+    process.env.SIGN_UP = 'closed';
+    try {
+      await http().get('/api/auth/status').expect(200, { signUpOpen: false });
+      await http().post('/api/auth/sign-up').send({ email: 'third@example.com', password: owner.password }).expect(403);
+    } finally {
+      delete process.env.SIGN_UP;
+    }
   });
 
   it('signs in, reads /me, signs out, and the old cookie stops working', async () => {

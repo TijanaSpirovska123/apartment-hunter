@@ -330,6 +330,13 @@ Expect few extra flats: the big three (ImmoScout24, Kleinanzeigen, WG-Gesucht) c
 - [ ] **F5.3 Health page** + 30-minute silence alert.
 - [ ] **F5.4 Delete my data** button.
 
+### Phase 6 — Several users and Favorites (owner's decisions, 2026-11-27)
+
+- [x] **F6.1 Open sign-up.** Anyone can create an account: the sign-in page has "Create an account" (also at `/sign-up`, a link to share), password ≥ 12 characters, the same e-mail twice is refused. Each user's searches, profile, documents, logins, bell and applications stay theirs (`user_id` everywhere). `SIGN_UP=closed` in the server's `.env` stops new accounts. Crawling stays shared: a portal page used by several searches is crawled once; every portal keeps one request at a time with 90–150 s between requests, so more users in more towns make a round slower, not the portals busier. A block pauses the portal for everyone.
+  - Acceptance: a second account can be created and signed into, and sees none of the first account's data; e2e `auth.e2e-spec.ts`.
+
+- [ ] **F6.2 Favorites instead of Matches.** The bell is the inbox of new flats (★ Favorite, Open, Apply, Delete); a favorite leaves the bell and is listed on **Favorites**, which replaces Matches in the top bar (Apply / Open / Remove). Applied flats are on Applications. The "filtered-out flats" view moves to the Searches page. Each flat is in one place only.
+
 ## Sources
 
 - Fredy: https://github.com/orangecoding/fredy
