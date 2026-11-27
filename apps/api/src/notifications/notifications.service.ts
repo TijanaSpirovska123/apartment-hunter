@@ -69,7 +69,7 @@ const include = {
 /** Newest first, with the flat for match notifications. */
 const newest = (prisma: PrismaService, userId: string) =>
   prisma.db.notification.findMany({
-    where: { userId },
+    where: { userId, hiddenAt: null },
     include,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: NOTIFICATION_LIST_LIMIT,
@@ -90,7 +90,7 @@ export class NotificationsService {
   }
 
   unreadCount(userId: string): Promise<number> {
-    return this.prisma.db.notification.count({ where: { userId, readAt: null } });
+    return this.prisma.db.notification.count({ where: { userId, readAt: null, hiddenAt: null } });
   }
 
   async setRead(userId: string, id: string, read: boolean): Promise<NotificationDto> {
@@ -124,8 +124,17 @@ export class NotificationsService {
     return toDto(row);
   }
 
+  /**
+   * F6.2 Delete: the entry leaves the bell (it is kept hidden, so the same flat is not notified again).
+   */
+  async remove(userId: string, id: string): Promise<void> {
+    const existing = await this.find(userId, id);
+    const now = new Date();
+    await this.prisma.db.notification.update({ where: { id }, data: { hiddenAt: now, readAt: existing.readAt ?? now } });
+  }
+
   private async find(userId: string, id: string) {
-    const row = await this.prisma.db.notification.findFirst({ where: { id, userId } });
+    const row = await this.prisma.db.notification.findFirst({ where: { id, userId, hiddenAt: null } });
     if (!row) throw new NotFoundException('Notification not found');
     return row;
   }

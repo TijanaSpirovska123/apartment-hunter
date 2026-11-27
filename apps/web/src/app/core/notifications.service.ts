@@ -102,6 +102,12 @@ export class NotificationsService {
     return saved;
   }
 
+  /** F6.2 Delete: removes the entry from the bell. */
+  async remove(id: string): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`/api/notifications/${id}`));
+    await this.refreshCount();
+  }
+
   /** Updates the count and the tab title together. */
   setUnread(unread: number): void {
     this.count.set(unread);

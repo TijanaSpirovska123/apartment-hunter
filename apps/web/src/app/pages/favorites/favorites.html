@@ -1,0 +1,74 @@
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" class="progress" />
+}
+
+<h1>Favorites</h1>
+
+@if (!loading() && items().length === 0) {
+  <p class="empty">
+    No favorites yet. Press <strong>★ Favorite</strong> on a flat in the <a routerLink="/notifications">bell</a> to
+    keep it here.
+  </p>
+}
+
+<ul class="list">
+  @for (f of items(); track f.listingId) {
+    <li class="fav" [class.gone]="f.gone">
+      @if (f.imageUrl) {
+        <img class="photo" [src]="f.imageUrl" alt="" loading="lazy" referrerpolicy="no-referrer" />
+      } @else {
+        <div class="photo placeholder"><mat-icon>home</mat-icon></div>
+      }
+
+      <div class="content">
+        <div class="title-row">
+          <span class="title">{{ f.title }}</span>
+          @if (applicationLabel(f); as label) {
+            <span class="chip" [class.applied]="f.applicationStatus === 'sent'">{{ label }}</span>
+          }
+          @if (f.gone) {
+            <span class="chip">No longer listed</span>
+          }
+        </div>
+
+        <div class="facts">
+          @if (rent(f); as r) {
+            <span class="rent">{{ r }}</span>
+          }
+          @if (f.m2 != null) {
+            <span>{{ de(f.m2) }} m²</span>
+          }
+          @if (f.rooms != null) {
+            <span>{{ de(f.rooms) }} rooms</span>
+          }
+          @if (town(f); as t) {
+            <span>{{ t }}</span>
+          }
+          <span class="portal">{{ portalName(f.portal) }}</span>
+        </div>
+
+        <div class="meta">
+          <span>★ {{ f.favoritedAt | date: 'd MMM, HH:mm' }}</span>
+          @if (f.searchNames.length) {
+            <span>· search {{ searches(f) }}</span>
+          }
+        </div>
+
+        <div class="actions">
+          <button mat-flat-button type="button" (click)="openListing(f)">
+            <mat-icon>open_in_new</mat-icon>
+            Open
+          </button>
+          <button mat-stroked-button type="button" (click)="apply(f)">
+            <mat-icon>{{ f.applicationStatus ? 'edit_note' : 'send' }}</mat-icon>
+            {{ f.applicationStatus === 'draft' ? 'Draft' : f.applicationStatus ? 'Application' : 'Apply' }}
+          </button>
+          <button mat-button type="button" class="remove" (click)="remove(f)">
+            <mat-icon>star_outline</mat-icon>
+            Remove
+          </button>
+        </div>
+      </div>
+    </li>
+  }
+</ul>

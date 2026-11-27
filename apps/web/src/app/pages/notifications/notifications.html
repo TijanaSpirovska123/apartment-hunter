@@ -12,8 +12,8 @@
 
 @if (!loading() && items().length === 0) {
   <p class="empty">
-    Nothing yet. New flats that pass one of your searches appear here, and so do alerts about the portals
-    (for example when one blocks the app for a while).
+    Nothing here. New flats that pass one of your searches appear here, and so do alerts about the portals
+    (for example when one blocks the app for a while). Flats you star are on the Favorites page.
   </p>
 }
 
@@ -89,14 +89,16 @@
               <mat-icon>{{ n.action === 'apply' ? 'edit_note' : 'send' }}</mat-icon>
               {{ n.action === 'apply' ? 'Draft' : 'Apply' }}
             </button>
-            <button mat-button type="button" (click)="skip(n, $event)" [disabled]="n.action === 'skip'">
-              <mat-icon>visibility_off</mat-icon>
-              Skip
+            <button mat-stroked-button type="button" class="favorite" (click)="favorite(n, $event)"
+              matTooltip="Keep it on the Favorites page (it leaves the bell)">
+              <mat-icon>star</mat-icon>
+              Favorite
             </button>
           </div>
         }
       </div>
 
+      <div class="side">
       <button
         mat-icon-button
         type="button"
@@ -107,6 +109,17 @@
       >
         <mat-icon>{{ n.readAt ? 'mark_email_unread' : 'mark_email_read' }}</mat-icon>
       </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="delete"
+        (click)="remove(n, $event)"
+        matTooltip="Delete from the bell"
+        aria-label="Delete from the bell"
+      >
+        <mat-icon>delete</mat-icon>
+      </button>
+      </div>
     </li>
   }
 </ul>

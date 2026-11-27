@@ -77,7 +77,7 @@ describe('NotificationsPage', () => {
     expect(facts).toEqual(['1.050 € warm', '55,5 m²', '2 rooms', '79102 Freiburg', 'Kleinanzeigen']);
     expect(second?.textContent).toContain('AI scoring is off');
     expect(second?.textContent).toContain('search “Freiburgs* Denzlingen”');
-    expect(second?.querySelector('.actions')?.textContent).toMatch(/Open.*Apply.*Skip/s);
+    expect(second?.querySelector('.actions')?.textContent).toMatch(/Open.*Apply.*Favorite/s);
     expect(TestBed.inject(NotificationsService).unread()).toBe(1);
     fixture.destroy();
   });
@@ -100,11 +100,34 @@ describe('NotificationsPage', () => {
     void toggled;
   });
 
-  it('Skip records the action; mark all as read calls the API', async () => {
-    const { page, fixture } = await render([flat]);
-    void page.skip(flat, new Event('click'));
-    const skip = http.expectOne('/api/notifications/n1/action');
-    expect(skip.request.body).toEqual({ action: 'skip' });
+  it('★ Favorite stars the flat and takes it out of the list', async () => {
+    const { page, fixture, el } = await render([alert, flat]);
+    const done = page.favorite(flat, new Event('click'));
+    const req = http.expectOne('/api/favorites');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ listingId: 'l1' });
+    req.flush({});
+    await Promise.resolve();
+    http.expectOne('/api/notifications/unread-count').flush({ unread: 0 });
+    await done;
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.note').length).toBe(1);
+    expect(el.textContent).not.toContain('2-Zimmer-Wohnung');
+    fixture.destroy();
+  });
+
+  it('Delete removes an entry (also an alert); mark all as read calls the API', async () => {
+    const { page, fixture, el } = await render([alert, flat]);
+    const done = page.remove(alert, new Event('click'));
+    const req = http.expectOne('/api/notifications/n2');
+    expect(req.request.method).toBe('DELETE');
+    req.flush(null);
+    await Promise.resolve();
+    http.expectOne('/api/notifications/unread-count').flush({ unread: 1 });
+    await done;
+    fixture.detectChanges();
+    expect(el.textContent).not.toContain('immoscout24 blocked us');
+    expect(el.querySelectorAll('.note').length).toBe(1);
 
     void page.markAllRead();
     expect(http.expectOne('/api/notifications/read-all').request.method).toBe('POST');

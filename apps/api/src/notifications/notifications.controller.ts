@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentUser, type AuthUser } from '../auth/current-user.decorator.js';
 import { NotificationsService, type NotificationDto, type NotificationListDto } from './notifications.service.js';
@@ -48,5 +48,12 @@ export class NotificationsController {
     @Body({ schema: actionSchema }) body: z.output<typeof actionSchema>,
   ): Promise<NotificationDto> {
     return this.notifications.act(user.id, id, body.action);
+  }
+
+  /** F6.2: removes the entry from the bell. */
+  @Delete(':id')
+  @HttpCode(204)
+  remove(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.notifications.remove(user.id, id);
   }
 }

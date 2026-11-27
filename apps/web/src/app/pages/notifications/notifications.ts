@@ -8,12 +8,13 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { ApplyDialog, type ApplyDialogData, type ApplyDialogResult } from '../apply-dialog/apply-dialog';
+import { FavoritesService } from '../../core/favorites.service';
 import { BELL_POLL_MS, NotificationsService, type AppNotification } from '../../core/notifications.service';
 import { PORTAL_OPTIONS } from '../../core/searches.service';
 
 const PORTAL_NAMES = new Map<string, string>(PORTAL_OPTIONS.map((p) => [p.value, p.label]));
 
-/** F3.3: the list behind the bell, newest first. New flats with Open / Apply / Skip, and app alerts. */
+/** F3.3: the list behind the bell, newest first. New flats with Open / Apply / ★ Favorite / Delete, and app alerts. */
 @Component({
   selector: 'app-notifications',
   imports: [DatePipe, MatButtonModule, MatIconModule, MatProgressBarModule, MatTooltipModule],
@@ -24,6 +25,7 @@ export class NotificationsPage implements OnInit, OnDestroy {
   private readonly api = inject(NotificationsService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
+  private readonly favorites = inject(FavoritesService);
 
   protected readonly items = signal<AppNotification[]>([]);
   protected readonly loading = signal(true);
@@ -112,9 +114,33 @@ export class NotificationsPage implements OnInit, OnDestroy {
     if (result && result !== 'discarded' && n.action !== 'apply') await this.update(() => this.api.act(n.id, 'apply'));
   }
 
-  async skip(n: AppNotification, event: Event): Promise<void> {
+  /** F6.2: ★ keeps the flat on the Favorites page and takes it out of the bell. */
+  async favorite(n: AppNotification, event: Event): Promise<void> {
     event.stopPropagation();
-    await this.update(() => this.api.act(n.id, 'skip'));
+    if (!n.listing) return;
+    try {
+      await this.favorites.add(n.listing.listingId);
+      this.drop(n);
+      this.toast('Added to Favorites.');
+    } catch {
+      this.toast('Could not add it to Favorites.');
+    }
+  }
+
+  /** F6.2: removes the entry from the bell for good. */
+  async remove(n: AppNotification, event: Event): Promise<void> {
+    event.stopPropagation();
+    try {
+      await this.api.remove(n.id);
+      this.drop(n);
+    } catch {
+      this.toast('Could not delete it.');
+    }
+  }
+
+  private drop(n: AppNotification): void {
+    this.items.update((list) => list.filter((x) => x.id !== n.id && (!n.listing || x.listing?.listingId !== n.listing.listingId)));
+    this.lastCount = this.api.unread();
   }
 
   async markAllRead(): Promise<void> {

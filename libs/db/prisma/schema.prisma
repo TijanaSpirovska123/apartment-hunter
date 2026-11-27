@@ -30,6 +30,7 @@ model User {
   searches       Search[]
   applications   Application[]
   notifications  Notification[]
+  favorites      Favorite[]
 
   @@map("users")
 }
@@ -217,6 +218,7 @@ model Listing {
 
   matches      ListingMatch[]
   applications Application[]
+  favorites    Favorite[]
 
   @@unique([portal, externalId])
   @@index([fingerprint])
@@ -283,6 +285,20 @@ model Setting {
   @@map("settings")
 }
 
+/// F6.2: flats a user keeps (★ in the bell); listed on the Favorites page.
+model Favorite {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  listingId String   @map("listing_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, listingId])
+  @@map("favorites")
+}
+
 /// In-app notifications: the bell in the toolbar (F3.3; owner's decision 2026-11-18: no e-mail, push or Telegram).
 model Notification {
   id        String    @id @default(uuid()) @db.Uuid
@@ -302,6 +318,8 @@ model Notification {
   /// apply | open | skip: the owner's last button press on a match notification
   action    String?
   actedAt   DateTime? @map("acted_at") @db.Timestamptz
+  /// Removed from the bell (Delete, or moved to Favorites; F6.2). Kept so the flat is not notified again.
+  hiddenAt  DateTime? @map("hidden_at") @db.Timestamptz
 
   user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   match ListingMatch? @relation(fields: [matchId], references: [id], onDelete: Cascade)

@@ -29,6 +29,7 @@ export async function cleanup(db: PrismaClient, now = new Date()): Promise<Clean
       where: {
         lastSeenAt: { lt: cutoff },
         applications: { none: {} },
+        favorites: { none: {} },
         matches: {
           none: { OR: [{ decision: { in: ['notify', 'auto_apply'] } }, { notification: { isNot: null } }] },
         },
