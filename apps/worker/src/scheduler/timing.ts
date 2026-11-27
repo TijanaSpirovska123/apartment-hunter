@@ -37,27 +37,32 @@ export function startDelaySeconds(
 }
 
 /**
- * Least time between any two requests to a portal, crawls and town lookups together, whatever URL or search they
- * are for (owner's decision, 2026-11-25, after Kleinanzeigen blocked the owner's IP range on login). Portals not
- * listed only have the per-URL floor and their queue's one-at-a-time rule.
+ * Least time between any two requests to a portal, crawls and town lookups together, whatever URL, search or user
+ * they are for. The same for every portal (owner's decision, 2026-11-27: "the safest pause, even if longer, rather
+ * than getting blocked"; first set for Kleinanzeigen on 2026-11-25 after it blocked the owner's IP range on login):
+ * PORTAL_GAP.base s plus a random 0–PORTAL_GAP.jitter s, so requests never come at a fixed rhythm.
  */
-export const PORTAL_GAP_SECONDS: Readonly<Record<string, number>> = { kleinanzeigen: 90 };
+export const PORTAL_GAP = { base: 90, jitter: 60 } as const;
+
+/** 90–150 s. `random` returns [0, 1). */
+export function portalGapSeconds(random: () => number = Math.random): number {
+  return Math.round(PORTAL_GAP.base + random() * PORTAL_GAP.jitter);
+}
 
 /**
- * Remembers when each portal was last asked and makes the next request wait for the rest of its gap. In memory:
- * one worker runs each portal's queue one job at a time, so the wait also holds the queue; after a worker restart
- * the first request does not wait.
+ * Remembers when each portal was last asked and makes the next request wait for the rest of a freshly drawn gap.
+ * In memory: one worker runs each portal's queue one job at a time, so the wait also holds the queue; after a
+ * worker restart the first request does not wait.
  */
 export function createPortalPacer(
-  gaps: Readonly<Record<string, number>> = PORTAL_GAP_SECONDS,
+  gapSecondsFor: () => number = portalGapSeconds,
   now: () => number = Date.now,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): (portal: string) => Promise<number> {
   const last = new Map<string, number>();
   return async (portal) => {
-    const gapMs = (gaps[portal] ?? 0) * 1000;
     const previous = last.get(portal);
-    const waitMs = previous === undefined ? 0 : Math.max(0, previous + gapMs - now());
+    const waitMs = previous === undefined ? 0 : Math.max(0, previous + gapSecondsFor() * 1000 - now());
     if (waitMs > 0) await sleep(waitMs);
     last.set(portal, now());
     return waitMs;

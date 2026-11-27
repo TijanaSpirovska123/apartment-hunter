@@ -156,9 +156,14 @@ export async function startScheduler(
   });
   if (stale.count > 0) log(`[scheduler] closed ${stale.count} crawl run(s) left over from a stopped worker`);
 
-  // No retries: a failed crawl is simply crawled again at the next interval.
-  const crawlQueueOptions = { policy: 'stately', retryLimit: 0, expireInSeconds: 180, deleteAfterSeconds: 2 * 86_400 };
-  for (const portal of CRAWL_PORTALS) await ensureQueue(boss, crawlQueue(portal), crawlQueueOptions);
+  // No retries: a failed crawl is simply crawled again at the next interval. A job may first wait up to 150 s for
+  // the portal's calm pace (PORTAL_GAP), so it gets 10 minutes before pg-boss counts it as stuck.
+  const crawlQueueOptions = { policy: 'stately', retryLimit: 0, expireInSeconds: 600, deleteAfterSeconds: 2 * 86_400 } as const;
+  for (const portal of CRAWL_PORTALS) {
+    await ensureQueue(boss, crawlQueue(portal), crawlQueueOptions);
+    // Queues made by an older worker keep their old options otherwise.
+    await boss.updateQueue(crawlQueue(portal), { expireInSeconds: crawlQueueOptions.expireInSeconds });
+  }
   await ensureMatchQueue(boss);
   await ensureQueue(boss, TICK_QUEUE, { policy: 'stately', retryLimit: 0, expireInSeconds: 60, deleteAfterSeconds: 3600 });
 

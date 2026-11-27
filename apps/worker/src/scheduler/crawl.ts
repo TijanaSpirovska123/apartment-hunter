@@ -37,7 +37,7 @@ export interface CrawlDeps {
     listings: NormalizedListing[],
     context: { crawlRunId: string; baseline: boolean },
   ): Promise<{ found: number; new: number }>;
-  /** Waits until the portal may be asked again (PORTAL_GAP_SECONDS); returns the milliseconds waited. */
+  /** Waits until the portal may be asked again (PORTAL_GAP, 90–150 s for every portal); returns the milliseconds waited. */
   pace(portal: CrawlPortal): Promise<number>;
   log(message: string): void;
 }

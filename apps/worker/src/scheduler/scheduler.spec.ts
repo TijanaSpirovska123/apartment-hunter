@@ -11,7 +11,7 @@ import {
   type SearchForCrawl,
 } from './targets.js';
 import { lastRunKey, scheduleDue, type TickDeps } from './tick.js';
-import { createPortalPacer, gapSeconds, PORTAL_GAP_SECONDS, startDelaySeconds } from './timing.js';
+import { createPortalPacer, gapSeconds, portalGapSeconds, startDelaySeconds } from './timing.js';
 
 const WG1 = 'https://www.wg-gesucht.de/wohnungen-in-Freiburg-im-Breisgau.43.2.1.0.html';
 const WG2 = 'https://www.wg-gesucht.de/wohnungen-in-Emmendingen.398.2.1.0.html';
@@ -368,21 +368,28 @@ describe('runCrawl (one job)', () => {
   });
 });
 
-describe('createPortalPacer (calm pace per portal, owner 2026-11-25)', () => {
-  it('makes the next Kleinanzeigen request wait for the rest of 90 s; other portals do not wait', async () => {
+describe('createPortalPacer (the same calm pace for every portal, owner 2026-11-27)', () => {
+  it('makes the next request to the same portal wait for the rest of its gap; portals do not wait for each other', async () => {
     let clock = 0;
     const slept: number[] = [];
-    const pace = createPortalPacer(PORTAL_GAP_SECONDS, () => clock, async (ms) => {
+    const pace = createPortalPacer(() => 120, () => clock, async (ms) => {
       slept.push(ms);
       clock += ms;
     });
     expect(await pace('kleinanzeigen')).toBe(0);
+    expect(await pace('wggesucht')).toBe(0);
     clock += 30_000;
-    expect(await pace('kleinanzeigen')).toBe(60_000);
-    clock += 120_000;
-    expect(await pace('kleinanzeigen')).toBe(0);
+    expect(await pace('kleinanzeigen')).toBe(90_000);
     expect(await pace('wggesucht')).toBe(0);
-    expect(await pace('wggesucht')).toBe(0);
-    expect(slept).toEqual([60_000]);
+    clock += 200_000;
+    expect(await pace('immoscout24')).toBe(0);
+    expect(await pace('immoscout24')).toBe(120_000);
+    expect(slept).toEqual([90_000, 120_000]);
+  });
+
+  it('draws each gap between 90 and 150 s', () => {
+    expect(portalGapSeconds(() => 0)).toBe(90);
+    expect(portalGapSeconds(() => 0.5)).toBe(120);
+    expect(portalGapSeconds(() => 0.9999)).toBe(150);
   });
 });
